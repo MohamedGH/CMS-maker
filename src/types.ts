@@ -21,7 +21,63 @@ export type OwnerSection =
   | 'inventory'
   | 'orders'
   | 'analytics'
-  | 'modules';
+  | 'modules'
+  | 'pages';
+
+export type BlockType =
+  | 'hero'
+  | 'richtext'
+  | 'image'
+  | 'imagegallery'
+  | 'productgrid'
+  | 'categorygrid'
+  | 'featuredproducts'
+  | 'testimonials'
+  | 'faq'
+  | 'contactform'
+  | 'openinghours'
+  | 'map'
+  | 'cta'
+  | 'blogfeed'
+  | 'video';
+
+export interface BlockItem {
+  id: string;
+  title?: string;
+  subtitle?: string;
+  description?: string;
+  imageUrl?: string;
+  author?: string;
+  rating?: number;
+  question?: string;
+  answer?: string;
+}
+
+export interface PageBlock {
+  id: string;
+  type: BlockType;
+  title?: string;
+  subtitle?: string;
+  content?: string;
+  imageUrl?: string;
+  secondaryImageUrl?: string;
+  buttonText?: string;
+  buttonUrl?: string;
+  items?: BlockItem[];
+  settings?: Record<string, any>;
+}
+
+export interface Page {
+  id: string;
+  ownerUid: string;
+  title: string;
+  slug: string;
+  isHomepage: boolean;
+  published: boolean;
+  order: number;
+  blocks: PageBlock[];
+  updatedAt?: unknown;
+}
 
 export type ShopType =
   | 'boucherie'

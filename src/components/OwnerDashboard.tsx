@@ -6,6 +6,7 @@ import {
   BarChart3,
   Boxes,
   CheckCircle2,
+  FileText,
   LayoutDashboard,
   LogIn,
   LogOut,
@@ -18,11 +19,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BlockType,
   BoutiqueConfig,
   ModuleKey,
   Order,
   OrderStatus,
   OwnerSection,
+  Page,
+  PageBlock,
   Product,
   SaleRecord,
   ShopModule,
@@ -46,6 +50,7 @@ interface OwnerDashboardProps {
   activeShopType: ShopType;
   boutique: BoutiqueConfig;
   products: Product[];
+  pages: Page[];
   modules: Record<ModuleKey, ShopModule>;
   moduleList: ShopModule[];
   orders: Order[];
@@ -62,6 +67,8 @@ interface OwnerDashboardProps {
     existingId?: string,
   ) => Promise<void>;
   onDeleteProduct: (productId: string) => Promise<void>;
+  onSavePage: (page: Omit<Page, 'id' | 'ownerUid' | 'updatedAt'>, existingId?: string) => Promise<void>;
+  onDeletePage: (pageId: string) => Promise<void>;
   onAdjustStock: (payload: {
     product: Product;
     delta: number;
@@ -88,6 +95,7 @@ const SECTION_LABELS: Record<OwnerSection, string> = {
   orders: 'Commandes en ligne',
   analytics: 'Analytics Ventes',
   modules: 'Modules & Boutique',
+  pages: 'Pages & Blocs CMS',
 };
 
 const ORDER_STATUS_META: Record<OrderStatus, { label: string; colorClass: string }> = {
@@ -104,6 +112,7 @@ export function OwnerDashboard({
   activeShopType,
   boutique,
   products,
+  pages,
   modules,
   moduleList,
   orders,
@@ -117,6 +126,8 @@ export function OwnerDashboard({
   onUpdateBoutique,
   onSaveProduct,
   onDeleteProduct,
+  onSavePage,
+  onDeletePage,
   onAdjustStock,
   onUpdateOrderStatus,
   onToggleModule,
@@ -174,6 +185,87 @@ export function OwnerDashboard({
         SHOP_TYPE_PRESETS[activeShopType].pickupDelayHours,
     ),
   );
+
+  // Pages & Blocks Builder State
+  const [activePageId, setActivePageId] = useState<string>(pages[0]?.id || '');
+  const [editingPageTitle, setEditingPageTitle] = useState('');
+  const [editingPageSlug, setEditingPageSlug] = useState('');
+  const [editingPagePublished, setEditingPagePublished] = useState(true);
+  const [editingPageBlocks, setEditingPageBlocks] = useState<PageBlock[]>([]);
+  const [editingBlockIndex, setEditingBlockIndex] = useState<number | null>(null);
+  const [blockModalOpen, setBlockModalOpen] = useState(false);
+  const [blockTypeDraft, setBlockTypeDraft] = useState<BlockType>('richtext');
+  const [blockTitleDraft, setBlockTitleDraft] = useState('');
+  const [blockSubtitleDraft, setBlockSubtitleDraft] = useState('');
+  const [blockContentDraft, setBlockContentDraft] = useState('');
+  const [blockButtonTextDraft, setBlockButtonTextDraft] = useState('');
+  const [blockButtonUrlDraft, setBlockButtonUrlDraft] = useState('');
+  const [blockImageUrlDraft, setBlockImageUrlDraft] = useState('');
+
+  const activeEditablePage = useMemo(
+    () => pages.find((p) => p.id === activePageId) || pages[0],
+    [pages, activePageId],
+  );
+
+  useEffect(() => {
+    if (activeEditablePage) {
+      setActivePageId(activeEditablePage.id);
+      setEditingPageTitle(activeEditablePage.title);
+      setEditingPageSlug(activeEditablePage.slug);
+      setEditingPagePublished(activeEditablePage.published);
+      setEditingPageBlocks(activeEditablePage.blocks || []);
+    }
+  }, [activeEditablePage?.id]);
+
+  const handleSaveCurrentPage = async () => {
+    if (!activeEditablePage) return;
+    await onSavePage(
+      {
+        title: sanitizeText(editingPageTitle, 80) || 'Nouvelle Page',
+        slug: sanitizeId(editingPageSlug, 60) || 'page',
+        isHomepage: activeEditablePage.isHomepage,
+        published: editingPagePublished,
+        order: activeEditablePage.order,
+        blocks: editingPageBlocks,
+      },
+      activeEditablePage.id,
+    );
+    setFeedbackMsg(`Page « ${editingPageTitle} » enregistrée avec succès.`);
+  };
+
+  const handleAddBlock = (type: BlockType) => {
+    const newBlock: PageBlock = {
+      id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type,
+      title: type === 'hero' ? 'Nouveau Titre Hero' : type === 'productgrid' ? 'Catalogue de la Boutique' : 'Nouveau bloc',
+      subtitle: 'Sous-titre explicatif',
+      content: 'Contenu descriptif du bloc...',
+      buttonText: 'En savoir plus',
+      buttonUrl: '#collection',
+      imageUrl: SHOP_TYPE_PRESETS[activeShopType].studioImages[0].url,
+      items: type === 'testimonials' ? [
+        { id: 't1', title: 'Client vérifié', description: 'Superbe qualité de fabrication !', rating: 5, author: 'Sophie L.' }
+      ] : type === 'faq' ? [
+        { id: 'f1', question: 'Quels sont les délais de livraison ?', answer: 'Expédition sous 24h ouvrées.' }
+      ] : type === 'openinghours' ? [
+        { id: 'h1', title: 'Mardi au Samedi', description: '09:00 - 19:00' }
+      ] : [],
+    };
+    setEditingPageBlocks((prev) => [...prev, newBlock]);
+  };
+
+  const handleRemoveBlock = (idx: number) => {
+    setEditingPageBlocks((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleMoveBlock = (idx: number, direction: 'up' | 'down') => {
+    const nextIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (nextIdx < 0 || nextIdx >= editingPageBlocks.length) return;
+    const copy = [...editingPageBlocks];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(nextIdx, 0, moved);
+    setEditingPageBlocks(copy);
+  };
 
   useEffect(() => {
     setStoreNameInput(boutique.name);
@@ -475,6 +567,7 @@ export function OwnerDashboard({
     },
     { id: 'analytics', label: 'Analytics Ventes', icon: BarChart3 },
     { id: 'modules', label: 'Modules', icon: Puzzle },
+    { id: 'pages', label: 'Pages & Blocs CMS', icon: FileText, counter: pages.length },
   ];
 
   return (
@@ -1476,6 +1569,213 @@ export function OwnerDashboard({
               </div>
             </div>
           )}
+
+          {/* SECTION 7: PAGES & BLOCKS CMS BUILDER */}
+          {section === 'pages' && (
+            <div className="space-y-6">
+              <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-base font-semibold text-[#18181B]">
+                      Assembleur de Pages & Blocs CMS
+                    </h2>
+                    <p className="text-xs text-[#71717A]">
+                      Personnalisez la structure de vos pages web en ajoutant, réordonnant ou éditant des blocs modulaires.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const newPageId = `page_${Date.now()}`;
+                        onSavePage({
+                          title: 'Nouvelle Page Web',
+                          slug: `page-${Date.now().toString(36)}`,
+                          isHomepage: false,
+                          published: true,
+                          order: pages.length + 1,
+                          blocks: [
+                            {
+                              id: `blk_${Date.now()}`,
+                              type: 'hero',
+                              title: 'Bienvenue sur notre nouvelle page',
+                              subtitle: 'Section d’en-tête personnalisable',
+                              content: 'Ajoutez votre texte et vos visuels.',
+                              buttonText: 'Découvrir',
+                              buttonUrl: '#collection',
+                              imageUrl: SHOP_TYPE_PRESETS[activeShopType].studioImages[0].url,
+                            },
+                          ],
+                        }, newPageId);
+                        setActivePageId(newPageId);
+                      }}
+                      className="px-3 py-2 text-xs font-semibold bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] cursor-pointer"
+                    >
+                      + Créer une nouvelle page
+                    </button>
+                  </div>
+                </div>
+
+                {/* Page Selector Tabs */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-[#E6E4DE]">
+                  {pages.map((pg) => (
+                    <button
+                      key={pg.id}
+                      type="button"
+                      onClick={() => setActivePageId(pg.id)}
+                      className={`px-4 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                        activePageId === pg.id
+                          ? 'bg-[#1B4332] text-white'
+                          : 'bg-[#FAF9F6] text-[#52525B] border border-[#E6E4DE] hover:text-[#18181B]'
+                      }`}
+                    >
+                      {pg.title} {pg.isHomepage && '(Accueil)'}
+                    </button>
+                  ))}
+                </div>
+
+                {activeEditablePage && (
+                  <div className="space-y-6 pt-4">
+                    {/* Page Metadata Form */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl p-5">
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium text-[#52525B]">Titre de la page</label>
+                        <input
+                          type="text"
+                          value={editingPageTitle}
+                          onChange={(e) => setEditingPageTitle(e.target.value)}
+                          maxLength={80}
+                          className="w-full px-3 py-2 text-sm bg-white border border-[#E6E4DE] rounded-lg"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium text-[#52525B]">Slug URL</label>
+                        <input
+                          type="text"
+                          value={editingPageSlug}
+                          onChange={(e) => setEditingPageSlug(e.target.value)}
+                          maxLength={60}
+                          className="w-full px-3 py-2 text-sm font-mono bg-white border border-[#E6E4DE] rounded-lg"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between sm:justify-start gap-6">
+                        <label className="inline-flex items-center gap-2 text-xs font-medium text-[#18181B] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={editingPagePublished}
+                            onChange={(e) => setEditingPagePublished(e.target.checked)}
+                            className="rounded border-[#E6E4DE]"
+                          />
+                          Page publiée
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveCurrentPage()}
+                          className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] cursor-pointer"
+                        >
+                          Enregistrer la page
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Blocks Assembler */}
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-semibold text-[#18181B]">
+                          Blocs composant cette page ({editingPageBlocks.length})
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {(['hero', 'richtext', 'productgrid', 'testimonials', 'faq', 'openinghours', 'contactform', 'cta', 'image'] as BlockType[]).map((bt) => (
+                            <button
+                              key={bt}
+                              type="button"
+                              onClick={() => handleAddBlock(bt)}
+                              className="px-2.5 py-1 text-xs font-medium bg-[#FAF9F6] border border-[#E6E4DE] rounded-md hover:bg-[#F1F0EC] text-[#52525B] hover:text-[#18181B] cursor-pointer"
+                            >
+                              + {bt}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        {editingPageBlocks.length === 0 ? (
+                          <div className="p-8 text-center bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl text-xs text-[#71717A]">
+                            Aucun bloc sur cette page. Cliquez sur les boutons ci-dessus pour ajouter des blocs.
+                          </div>
+                        ) : (
+                          editingPageBlocks.map((blk, idx) => (
+                            <div
+                              key={blk.id}
+                              className="bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+                            >
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex items-center gap-2 text-xs">
+                                  <span className="font-mono px-2 py-0.5 bg-white border border-[#E6E4DE] rounded text-[#1B4332] font-semibold">
+                                    {blk.type}
+                                  </span>
+                                  <span className="font-medium text-[#18181B] truncate">
+                                    {blk.title || 'Bloc sans titre'}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-[#71717A] truncate max-w-xl">
+                                  {blk.content || blk.subtitle || 'Bloc configuré'}
+                                </p>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveBlock(idx, 'up')}
+                                  className="p-1.5 border border-[#E6E4DE] bg-white rounded hover:bg-[#F1F0EC] disabled:opacity-30 cursor-pointer text-xs"
+                                >
+                                  Monter
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === editingPageBlocks.length - 1}
+                                  onClick={() => handleMoveBlock(idx, 'down')}
+                                  className="p-1.5 border border-[#E6E4DE] bg-white rounded hover:bg-[#F1F0EC] disabled:opacity-30 cursor-pointer text-xs"
+                                >
+                                  Descendre
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingBlockIndex(idx);
+                                    setBlockTypeDraft(blk.type);
+                                    setBlockTitleDraft(blk.title || '');
+                                    setBlockSubtitleDraft(blk.subtitle || '');
+                                    setBlockContentDraft(blk.content || '');
+                                    setBlockButtonTextDraft(blk.buttonText || '');
+                                    setBlockButtonUrlDraft(blk.buttonUrl || '');
+                                    setBlockImageUrlDraft(blk.imageUrl || '');
+                                    setBlockModalOpen(true);
+                                  }}
+                                  className="px-3 py-1.5 text-xs font-medium border border-[#E6E4DE] bg-white rounded hover:bg-[#F1F0EC] cursor-pointer"
+                                >
+                                  Éditer
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveBlock(idx)}
+                                  className="p-1.5 text-[#DC2626] border border-[#E6E4DE] bg-white rounded hover:bg-[#DC2626]/10 cursor-pointer"
+                                  aria-label="Supprimer le bloc"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </main>
       </div>
 
@@ -1750,6 +2050,111 @@ export function OwnerDashboard({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Block Edit Modal */}
+      {blockModalOpen && editingBlockIndex !== null && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white border border-[#E6E4DE] rounded-xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E6E4DE] pb-3">
+              <h3 className="text-base font-semibold text-[#18181B]">
+                Éditer le bloc [{editingPageBlocks[editingBlockIndex]?.type}]
+              </h3>
+              <button type="button" onClick={() => setBlockModalOpen(false)}>
+                <X className="w-5 h-5 text-[#71717A]" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[#52525B]">Titre du bloc</label>
+                <input
+                  type="text"
+                  value={blockTitleDraft}
+                  onChange={(e) => setBlockTitleDraft(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[#52525B]">Sous-titre / Sur-titre</label>
+                <input
+                  type="text"
+                  value={blockSubtitleDraft}
+                  onChange={(e) => setBlockSubtitleDraft(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[#52525B]">Contenu / Description</label>
+                <textarea
+                  rows={3}
+                  value={blockContentDraft}
+                  onChange={(e) => setBlockContentDraft(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg resize-none"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-[#52525B]">Texte du bouton</label>
+                  <input
+                    type="text"
+                    value={blockButtonTextDraft}
+                    onChange={(e) => setBlockButtonTextDraft(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-[#52525B]">Lien / URL bouton</label>
+                  <input
+                    type="text"
+                    value={blockButtonUrlDraft}
+                    onChange={(e) => setBlockButtonUrlDraft(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[#52525B]">URL de l'image</label>
+                <input
+                  type="text"
+                  value={blockImageUrlDraft}
+                  onChange={(e) => setBlockImageUrlDraft(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[#E6E4DE] flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBlockModalOpen(false)}
+                className="px-4 py-2 text-xs font-medium border border-[#E6E4DE] rounded-lg"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const copy = [...editingPageBlocks];
+                  copy[editingBlockIndex] = {
+                    ...copy[editingBlockIndex],
+                    title: blockTitleDraft,
+                    subtitle: blockSubtitleDraft,
+                    content: blockContentDraft,
+                    buttonText: blockButtonTextDraft,
+                    buttonUrl: blockButtonUrlDraft,
+                    imageUrl: blockImageUrlDraft,
+                  };
+                  setEditingPageBlocks(copy);
+                  setBlockModalOpen(false);
+                }}
+                className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326]"
+              >
+                Appliquer les modifications
+              </button>
+            </div>
           </div>
         </div>
       )}

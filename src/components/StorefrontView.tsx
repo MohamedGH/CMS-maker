@@ -18,6 +18,7 @@ import {
   DeliveryMode,
   ModuleKey,
   Order,
+  Page,
   Product,
   ProductReview,
   ShopModule,
@@ -30,11 +31,13 @@ import {
   SHOP_TYPE_PRESETS,
 } from '../data/seedData';
 import { ProductImage } from './ProductImage';
+import { PageRenderer } from './PageRenderer';
 
 interface StorefrontViewProps {
   boutique: BoutiqueConfig;
   shopType: ShopType;
   products: Product[];
+  pages: Page[];
   modules: Record<ModuleKey, ShopModule>;
   reviews: ProductReview[];
   isPersistedStore: boolean;
@@ -64,6 +67,7 @@ export function StorefrontView({
   boutique,
   shopType,
   products,
+  pages,
   modules,
   reviews,
   isPersistedStore,
@@ -73,6 +77,10 @@ export function StorefrontView({
   onSubmitReview,
 }: StorefrontViewProps) {
   const preset = SHOP_TYPE_PRESETS[shopType];
+  const [activePageSlug, setActivePageSlug] = useState<string>('accueil');
+  const activePage = useMemo(() => {
+    return pages.find((p) => p.slug === activePageSlug && p.published) || pages.find((p) => p.isHomepage && p.published) || pages[0];
+  }, [pages, activePageSlug]);
   const [selectedCategory, setSelectedCategory] = useState<string>('Tous');
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -336,24 +344,18 @@ export function StorefrontView({
           </a>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#52525B]">
-            <a
-              href="#collection"
-              className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Catalogue
-            </a>
-            <a
-              href="#atelier"
-              className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Savoir-faire
-            </a>
-            <a
-              href="#modules-actifs"
-              className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Services
-            </a>
+            {pages.filter((p) => p.published).map((pg) => (
+              <button
+                key={pg.id}
+                type="button"
+                onClick={() => setActivePageSlug(pg.slug)}
+                className={`hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activePage?.id === pg.id ? 'text-[#18181B] font-semibold underline' : ''
+                }`}
+              >
+                {pg.title}
+              </button>
+            ))}
             <button
               type="button"
               onClick={onOpenOwnerPortal}
@@ -388,39 +390,85 @@ export function StorefrontView({
       </header>
 
       <main id="top" className="flex-1">
-        {/* Hero Section */}
-        <section className="max-w-[1280px] mx-auto px-6 py-10 lg:py-14 space-y-6">
-          {!isPersistedStore && onSelectPreviewShopType && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E6E4DE]">
-              <span className="text-xs text-[#71717A]">
-                Explorer les modèles de boutique par métier :
-              </span>
-              <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto">
-                {SHOP_TYPE_LIST.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectPreviewShopType(item.id);
-                      setSelectedCategory('Tous');
-                      setSearchQuery('');
-                      setCart([]);
-                      setAppliedPromo(null);
-                      setConfirmedOrder(null);
-                    }}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      shopType === item.id
-                        ? 'bg-white text-[#18181B] shadow-sm'
-                        : 'text-[#52525B] hover:text-[#18181B]'
-                    }`}
-                  >
-                    {item.shortLabel}
-                  </button>
-                ))}
+        {activePage?.blocks && activePage.blocks.length > 0 ? (
+          <div className="space-y-6">
+            {!isPersistedStore && onSelectPreviewShopType && (
+              <div className="max-w-[1280px] mx-auto px-6 pt-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E6E4DE]">
+                  <span className="text-xs text-[#71717A]">
+                    Explorer les modèles de boutique par métier :
+                  </span>
+                  <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto">
+                    {SHOP_TYPE_LIST.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectPreviewShopType(item.id);
+                          setSelectedCategory('Tous');
+                          setSearchQuery('');
+                          setCart([]);
+                          setAppliedPromo(null);
+                          setConfirmedOrder(null);
+                        }}
+                        className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          shopType === item.id
+                            ? 'bg-white text-[#18181B] shadow-sm'
+                            : 'text-[#52525B] hover:text-[#18181B]'
+                        }`}
+                      >
+                        {item.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+            <PageRenderer
+              blocks={activePage.blocks}
+              boutique={boutique}
+              products={activeProducts}
+              reviews={reviews}
+              onAddToCart={handleAddToCart}
+              onSelectProduct={setSelectedProduct}
+            />
+          </div>
+        ) : (
+          <>
+            {!isPersistedStore && onSelectPreviewShopType && (
+              <div className="max-w-[1280px] mx-auto px-6 pt-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E6E4DE]">
+                  <span className="text-xs text-[#71717A]">
+                    Explorer les modèles de boutique par métier :
+                  </span>
+                  <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto">
+                    {SHOP_TYPE_LIST.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectPreviewShopType(item.id);
+                          setSelectedCategory('Tous');
+                          setSearchQuery('');
+                          setCart([]);
+                          setAppliedPromo(null);
+                          setConfirmedOrder(null);
+                        }}
+                        className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          shopType === item.id
+                            ? 'bg-white text-[#18181B] shadow-sm'
+                            : 'text-[#52525B] hover:text-[#18181B]'
+                        }`}
+                      >
+                        {item.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
 
+          <section className="max-w-[1280px] mx-auto px-6 py-10 lg:py-14 space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
             <div className="lg:col-span-5 flex flex-col justify-between bg-white border border-[#E6E4DE] rounded-xl p-8 lg:p-10">
               <div className="space-y-5">
@@ -695,6 +743,8 @@ export function StorefrontView({
             </div>
           </div>
         </section>
+        </>
+      )}
       </main>
 
       {/* Clean Minimal Footer */}

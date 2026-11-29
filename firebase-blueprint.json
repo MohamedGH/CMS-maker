@@ -144,6 +144,22 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["productId", "authorName", "rating", "comment", "createdAt"]
+    },
+    "Page": {
+      "title": "Page",
+      "description": "Page personnalisable du site web composée de blocs.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isHomepage": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "order": { "type": "integer" },
+        "blocks": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "title", "slug", "isHomepage", "published", "order", "blocks", "updatedAt"]
     }
   },
   "firestore": {
@@ -174,6 +190,10 @@
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/ProductReview" },
       "description": "Avis clients sur les produits de la vitrine."
+    },
+    "/pages/{pageId}": {
+      "schema": { "$ref": "#/entities/Page" },
+      "description": "Pages personnalisables du site."
     }
   }
 }

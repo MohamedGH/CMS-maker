@@ -31,6 +31,7 @@ import {
   DeliveryMode,
   Order,
   OrderStatus,
+  Page,
   Product,
   ProductReview,
   SaleRecord,
@@ -64,6 +65,7 @@ export default function App() {
 
   const [boutiqueDoc, setBoutiqueDoc] = useState<BoutiqueConfig | null>(null);
   const [productsDoc, setProductsDoc] = useState<Product[]>([]);
+  const [pagesDoc, setPagesDoc] = useState<Page[]>([]);
   const [modulesDoc, setModulesDoc] = useState<ShopModule[]>([]);
   const [reviewsDoc, setReviewsDoc] = useState<ProductReview[]>([]);
   const [localPreviewReviews, setLocalPreviewReviews] = useState<ProductReview[]>([]);
@@ -81,7 +83,7 @@ export default function App() {
     return unsub;
   }, []);
 
-  // 2. Public Storefront Listeners (Boutique, Products, Modules, Reviews)
+  // 2. Public Storefront Listeners (Boutique, Products, Pages, Modules, Reviews)
   useEffect(() => {
     const unsubBoutique = onSnapshot(
       doc(db, 'boutiques', 'main'),
@@ -108,6 +110,18 @@ export default function App() {
         setProductsDoc(list);
       },
       (error) => handleFirestoreError(error, OperationType.LIST, 'products'),
+    );
+
+    const unsubPages = onSnapshot(
+      collection(db, 'pages'),
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Page, 'id'>),
+        }));
+        setPagesDoc(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'pages'),
     );
 
     const unsubModules = onSnapshot(
@@ -137,6 +151,7 @@ export default function App() {
     return () => {
       unsubBoutique();
       unsubProducts();
+      unsubPages();
       unsubModules();
       unsubReviews();
     };
@@ -269,10 +284,46 @@ export default function App() {
       ownerUid,
       shopType,
       existingProducts: productsDoc,
+      existingPages: pagesDoc,
       existingSales: salesRecordsDoc,
       existingMovements: stockMovementsDoc,
       isAdmin: isAdminEmail,
     });
+  };
+
+  const handleSavePage = async (
+    payload: Omit<Page, 'id' | 'ownerUid' | 'updatedAt'>,
+    existingId?: string,
+  ) => {
+    if (!user) return;
+    const ownerUid = boutiqueDoc?.ownerUid || user.uid;
+    const pageId = existingId || makeDocId('page');
+    try {
+      await setDoc(
+        doc(db, 'pages', pageId),
+        {
+          ownerUid,
+          title: sanitizeText(payload.title, 80),
+          slug: sanitizeId(payload.slug, 60),
+          isHomepage: Boolean(payload.isHomepage),
+          published: Boolean(payload.published),
+          order: Number(payload.order) || 0,
+          blocks: payload.blocks || [],
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `pages/${pageId}`);
+    }
+  };
+
+  const handleDeletePage = async (pageId: string) => {
+    try {
+      await deleteDoc(doc(db, 'pages', pageId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `pages/${pageId}`);
+    }
   };
 
   const handleUpdateBoutique = async (data: {
@@ -658,6 +709,7 @@ export default function App() {
         activeShopType={activeShopType}
         boutique={activeBoutique}
         products={activeProducts}
+        pages={pagesDoc}
         modules={moduleMap}
         moduleList={activeModuleList}
         orders={ordersDoc}
@@ -671,6 +723,8 @@ export default function App() {
         onUpdateBoutique={handleUpdateBoutique}
         onSaveProduct={handleSaveProduct}
         onDeleteProduct={handleDeleteProduct}
+        onSavePage={handleSavePage}
+        onDeletePage={handleDeletePage}
         onAdjustStock={handleAdjustStock}
         onUpdateOrderStatus={handleUpdateOrderStatus}
         onToggleModule={handleToggleModule}
@@ -684,6 +738,7 @@ export default function App() {
       boutique={activeBoutique}
       shopType={activeShopType}
       products={activeProducts}
+      pages={pagesDoc}
       modules={moduleMap}
       reviews={activeReviews}
       isPersistedStore={isPersistedStore}

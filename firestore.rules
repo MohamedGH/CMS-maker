@@ -187,6 +187,19 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidPage(data) {
+      return data.keys().hasAll(['ownerUid', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 60 && data.slug.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.isHomepage is bool
+        && data.published is bool
+        && data.order is int && data.order >= 0 && data.order <= 1000
+        && data.blocks is list && data.blocks.size() <= 50
+        && data.updatedAt is timestamp;
+    }
+
     match /boutiques/{boutiqueId} {
       allow get: if isValidId(boutiqueId);
       allow list: if true;
@@ -315,6 +328,22 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/modules/reviews).data.enabled == true;
       allow update: if false;
       allow delete: if isOwnerOrAdmin() && isValidId(reviewId);
+    }
+
+    match /pages/{pageId} {
+      allow get: if isValidId(pageId);
+      allow list: if true;
+      allow create: if isOwnerOrAdmin()
+        && isValidId(pageId)
+        && isValidPage(incoming())
+        && (incoming().ownerUid == request.auth.uid || isEmailAdmin())
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerOrAdmin()
+        && isValidId(pageId)
+        && isValidPage(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwnerOrAdmin() && isValidId(pageId);
     }
   }
 }

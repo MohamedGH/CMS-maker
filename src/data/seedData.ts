@@ -10,6 +10,7 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   BoutiqueConfig,
   ModuleKey,
+  Page,
   Product,
   ProductReview,
   SaleRecord,
@@ -1007,6 +1008,135 @@ async function writeCatalogAndLedgersForPreset(
     handleFirestoreError(error, OperationType.WRITE, 'products');
   }
 
+  // Default pages generation for CMS block assembly
+  const pagesBatch = writeBatch(db);
+  const defaultPages = [
+    {
+      id: `${idSuffix}_page_home`,
+      title: 'Accueil',
+      slug: 'home',
+      isHomepage: true,
+      published: true,
+      order: 0,
+      blocks: [
+        {
+          id: 'blk_hero_1',
+          type: 'hero' as const,
+          title: preset.heroHeadline,
+          subtitle: `${preset.boutique.city} · ${preset.label}`,
+          content: preset.boutique.tagline,
+          imageUrl: preset.heroImageUrl,
+          buttonText: 'Explorer la collection',
+          buttonUrl: '#collection',
+        },
+        {
+          id: 'blk_prod_1',
+          type: 'productgrid' as const,
+          title: 'Sélection de la Maison',
+          subtitle: 'Pièces phares et nouveautés du moment',
+        },
+        {
+          id: 'blk_test_1',
+          type: 'testimonials' as const,
+          title: 'Avis & Retours clients',
+          items: [
+            {
+              id: 't1',
+              title: preset.previewReview.authorName,
+              description: preset.previewReview.comment,
+              rating: preset.previewReview.rating,
+              author: preset.previewReview.authorName,
+            },
+          ],
+        },
+        {
+          id: 'blk_faq_1',
+          type: 'faq' as const,
+          title: 'Questions fréquentes',
+          items: [
+            {
+              id: 'f1',
+              question: 'Quels sont les délais de préparation pour le Click & Collect ?',
+              answer: `Les commandes sont préparées sous ${preset.pickupDelayHours} heure(s) aux horaires d’ouverture de la boutique.`,
+            },
+            {
+              id: 'f2',
+              question: 'Comment appliquer un code promotionnel ?',
+              answer: `Saisissez votre code (ex: ${preset.promoCode}) directement dans le panier avant de valider votre commande.`,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: `${idSuffix}_page_catalog`,
+      title: 'Catalogue',
+      slug: 'catalog',
+      isHomepage: false,
+      published: true,
+      order: 1,
+      blocks: [
+        {
+          id: 'blk_prod_catalog',
+          type: 'productgrid' as const,
+          title: 'Catalogue Général',
+          subtitle: 'Découvrez l’ensemble de nos articles disponibles en stock.',
+        },
+      ],
+    },
+    {
+      id: `${idSuffix}_page_contact`,
+      title: 'Contact & Atelier',
+      slug: 'contact',
+      isHomepage: false,
+      published: true,
+      order: 2,
+      blocks: [
+        {
+          id: 'blk_rt_contact',
+          type: 'richtext' as const,
+          title: 'Venir nous rendre visite',
+          content: `Nous vous accueillons avec plaisir au comptoir ou à l’atelier situé à ${preset.boutique.city}. Pour toute commande sur-mesure ou question concernant nos produits, contactez-nous directement via le formulaire ci-dessous.`,
+        },
+        {
+          id: 'blk_hours_1',
+          type: 'openinghours' as const,
+          title: 'Horaires d’ouverture',
+          items: [
+            { id: 'h1', title: 'Mardi au Vendredi', description: '08:30 - 19:30' },
+            { id: 'h2', title: 'Samedi', description: '08:30 - 20:00' },
+            { id: 'h3', title: 'Dimanche matin', description: '08:30 - 13:00' },
+          ],
+        },
+        {
+          id: 'blk_form_1',
+          type: 'contactform' as const,
+          title: 'Envoyez-nous un message',
+          buttonText: 'Envoyer le message',
+        },
+      ],
+    },
+  ];
+
+  for (const page of defaultPages) {
+    pagesBatch.set(doc(db, 'pages', page.id), {
+      ownerUid,
+      title: page.title,
+      slug: page.slug,
+      isHomepage: page.isHomepage,
+      published: page.published,
+      order: page.order,
+      blocks: page.blocks,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await pagesBatch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'pages');
+  }
+
   const ledgerBatch = writeBatch(db);
   const p = preset.products;
 
@@ -1127,6 +1257,7 @@ export async function applyShopTypePresetToExistingStore(params: {
   ownerUid: string;
   shopType: ShopType;
   existingProducts: Product[];
+  existingPages: Page[];
   existingSales: SaleRecord[];
   existingMovements: StockMovement[];
   isAdmin: boolean;
@@ -1135,6 +1266,7 @@ export async function applyShopTypePresetToExistingStore(params: {
     ownerUid,
     shopType,
     existingProducts,
+    existingPages,
     existingSales,
     existingMovements,
     isAdmin,
@@ -1159,6 +1291,14 @@ export async function applyShopTypePresetToExistingStore(params: {
       await deleteDoc(doc(db, 'products', prod.id));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `products/${prod.id}`);
+    }
+  }
+
+  for (const page of existingPages) {
+    try {
+      await deleteDoc(doc(db, 'pages', page.id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `pages/${page.id}`);
     }
   }
 
