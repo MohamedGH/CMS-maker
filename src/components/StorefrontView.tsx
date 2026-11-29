@@ -386,7 +386,7 @@ export function StorefrontView({
                   {boutique.city} · Boutique Vitrine
                 </p>
                 <h1 className="font-serif text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[#18181B] text-balance">
-                  Pièces durables pour intérieurs singuliers.
+                  L’exigence du terroir et de la maturation.
                 </h1>
                 <p className="text-[15px] leading-relaxed text-[#52525B] max-w-[46ch]">
                   {boutique.tagline}
@@ -750,7 +750,7 @@ export function StorefrontView({
                     <div className="p-3 bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg text-xs text-[#52525B] flex items-center gap-2">
                       <MapPin className="w-4 h-4 text-[#1B4332] shrink-0" />
                       <span>
-                        Article exposé en vitrine — disponible à l’atelier ({boutique.city}).
+                        Pièce exposée en vitrine — disponible au comptoir ({boutique.city}).
                       </span>
                     </div>
                   )}

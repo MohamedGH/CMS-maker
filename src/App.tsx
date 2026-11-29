@@ -38,6 +38,7 @@ import {
   StockMovement,
 } from './types';
 import {
+  applyBoucheriePresetToExistingStore,
   getModuleMap,
   PREVIEW_BOUTIQUE,
   PREVIEW_MODULES,
@@ -66,11 +67,11 @@ export default function App() {
   const [localPreviewReviews, setLocalPreviewReviews] = useState<ProductReview[]>([
     {
       id: 'rev_preview_1',
-      productId: 'prod_vase_albe',
+      productId: 'bch_cote_boeuf',
       authorName: 'Camille Laurent',
       rating: 5,
       comment:
-        'Le grain du grès est superbe à la lumière du matin, finitions très soignées.',
+        'Côte de bœuf maturée exceptionnelle, persillage généreux et tendreté remarquable.',
     },
   ]);
 
@@ -245,6 +246,18 @@ export default function App() {
   const handleInitializeStore = async () => {
     if (!user) return;
     await seedInitialWorkspaceData(user.uid);
+  };
+
+  const handleApplyBoucheriePreset = async () => {
+    if (!user) return;
+    const ownerUid = boutiqueDoc?.ownerUid || user.uid;
+    await applyBoucheriePresetToExistingStore({
+      ownerUid,
+      existingProducts: productsDoc,
+      existingSales: salesRecordsDoc,
+      existingMovements: stockMovementsDoc,
+      isAdmin: isAdminEmail,
+    });
   };
 
   const handleUpdateBoutique = async (data: {
@@ -637,6 +650,7 @@ export default function App() {
         onSignInGoogle={handleSignInGoogle}
         onSignOut={handleSignOut}
         onInitializeStore={handleInitializeStore}
+        onApplyBoucheriePreset={handleApplyBoucheriePreset}
         onReturnToStorefront={() => setView('storefront')}
         onUpdateBoutique={handleUpdateBoutique}
         onSaveProduct={handleSaveProduct}

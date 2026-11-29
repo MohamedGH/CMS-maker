@@ -1,30 +1,39 @@
-import { doc, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
+import {
+  deleteDoc,
+  doc,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   BoutiqueConfig,
   ModuleKey,
   Product,
+  SaleRecord,
   ShopModule,
+  StockMovement,
 } from '../types';
 
 export const HERO_IMAGE_URL =
-  '/src/assets/images/hero_boutique_atelier_1795774275381.jpg';
+  '/src/assets/images/hero_boucherie_atelier_1795944254934.jpg';
 
 export const STUDIO_IMAGE_OPTIONS = [
   {
-    label: 'Vase grès ivoire',
-    url: '/src/assets/images/product_ceramic_vase_1795774275390.jpg',
-    category: 'Céramique',
+    label: 'Côte de Bœuf maturée',
+    url: '/src/assets/images/product_cote_boeuf_1795944255819.jpg',
+    category: 'Bœuf maturé',
   },
   {
-    label: 'Lampe laiton & opaline',
-    url: '/src/assets/images/product_brass_lamp_1795774275658.jpg',
-    category: 'Luminaire',
+    label: 'Magret de Canard',
+    url: '/src/assets/images/product_magret_canard_1795944255785.jpg',
+    category: 'Volaille fermière',
   },
   {
-    label: 'Bougie ambrée santal',
-    url: '/src/assets/images/product_amber_candle_1795774277123.jpg',
-    category: 'Parfum d’intérieur',
+    label: 'Terrine & Charcuterie',
+    url: '/src/assets/images/product_terrine_charcuterie_1795944255994.jpg',
+    category: 'Charcuterie maison',
   },
 ];
 
@@ -50,10 +59,10 @@ export function formatCurrency(amount: number): string {
 
 export const PREVIEW_BOUTIQUE: BoutiqueConfig = {
   id: 'main',
-  name: 'Maison Valmont',
+  name: 'Boucherie Valmont',
   tagline:
-    'Objets façonnés en petites séries : céramique de grès, luminaires en laiton brossé et parfums botaniques.',
-  city: 'Lyon · Quartier Ainay',
+    'Viandes maturées sur l’os en cave, volailles fermières Label Rouge et charcuterie artisanale préparées chaque matin.',
+  city: 'Lyon · Halles & Rue Mercière',
   ownerUid: 'preview-owner',
   currency: 'EUR',
 };
@@ -65,7 +74,7 @@ export const DEFAULT_MODULES_TEMPLATE: Omit<ShopModule, 'ownerUid' | 'updatedAt'
     name: 'Commande en ligne & Panier',
     category: 'ventes',
     description:
-      'Transforme la vitrine en boutique transactionnelle avec panier latéral, tunnel de commande et suivi client.',
+      'Transforme la vitrine en boucherie en ligne avec panier latéral, tunnel de commande et suivi client.',
     enabled: true,
   },
   {
@@ -74,7 +83,7 @@ export const DEFAULT_MODULES_TEMPLATE: Omit<ShopModule, 'ownerUid' | 'updatedAt'
     name: 'Indicateurs de stock vitrine',
     category: 'vitrine',
     description:
-      'Affiche la disponibilité et les dernières pièces restantes directement sur les fiches produits publiques.',
+      'Affiche la disponibilité et les dernières pièces restantes directement sur les découpes exposées.',
     enabled: true,
   },
   {
@@ -85,18 +94,18 @@ export const DEFAULT_MODULES_TEMPLATE: Omit<ShopModule, 'ownerUid' | 'updatedAt'
     description:
       'Active un bandeau promotionnel en haut de la vitrine et le champ de réduction lors du passage en caisse.',
     enabled: true,
-    promoCode: 'ATELIER15',
-    promoDiscountPct: 15,
+    promoCode: 'BOUCHERIE10',
+    promoDiscountPct: 10,
   },
   {
     id: 'click_collect',
     key: 'click_collect',
-    name: 'Click & Collect en boutique',
+    name: 'Click & Collect au comptoir',
     category: 'logistique',
     description:
-      'Propose aux clients le retrait gratuit à l’atelier sous délai configurable lors de la commande en ligne.',
+      'Propose aux clients le retrait coupe-file à la boucherie sous délai configurable lors de la commande.',
     enabled: true,
-    pickupDelayHours: 2,
+    pickupDelayHours: 1,
   },
   {
     id: 'reviews',
@@ -104,7 +113,7 @@ export const DEFAULT_MODULES_TEMPLATE: Omit<ShopModule, 'ownerUid' | 'updatedAt'
     name: 'Avis clients vérifiés',
     category: 'vitrine',
     description:
-      'Ajoute les notes et commentaires des acheteurs sur chaque page article avec formulaire de publication.',
+      'Ajoute les notes et retours de dégustation des clients sur chaque fiche produit.',
     enabled: true,
   },
   {
@@ -113,7 +122,7 @@ export const DEFAULT_MODULES_TEMPLATE: Omit<ShopModule, 'ownerUid' | 'updatedAt'
     name: 'Analytics détaillées & Export CSV',
     category: 'analytics',
     description:
-      'Débloque les graphiques de marge brute, performance par catégorie, canaux de vente et export comptable CSV.',
+      'Débloque les graphiques de marge brute par rayon, canaux de vente et export comptable CSV.',
     enabled: true,
   },
   {
@@ -122,7 +131,7 @@ export const DEFAULT_MODULES_TEMPLATE: Omit<ShopModule, 'ownerUid' | 'updatedAt'
     name: 'Alertes stock & Journal d’audit',
     category: 'logistique',
     description:
-      'Surveille les seuils critiques de réapprovisionnement et enregistre l’historique complet des mouvements.',
+      'Surveille les seuils critiques de réapprovisionnement et trace chaque entrée ou vente au comptoir.',
     enabled: true,
     defaultLowStockThreshold: 5,
   },
@@ -135,106 +144,106 @@ export const PREVIEW_MODULES: ShopModule[] = DEFAULT_MODULES_TEMPLATE.map((m) =>
 
 export const PREVIEW_PRODUCTS: Product[] = [
   {
-    id: 'prod_vase_albe',
+    id: 'bch_cote_boeuf',
     ownerUid: 'preview-owner',
-    name: 'Vase Amphore Albâtre',
-    sku: 'MV-CER-014',
-    category: 'Céramique',
+    name: 'Côte de Bœuf Maturée 45 Jours (1,2 kg)',
+    sku: 'BV-BOV-001',
+    category: 'Bœuf maturé',
     description:
-      'Tourné à la main en grès chamotté ivoire, cuit à haute température pour une texture minérale mate et étanche.',
-    price: 128,
-    costPrice: 48,
-    stock: 14,
-    lowStockThreshold: 5,
-    imageUrl: '/src/assets/images/product_ceramic_vase_1795774275390.jpg',
-    active: true,
-    featured: true,
-    salesCount: 38,
-  },
-  {
-    id: 'prod_lampe_solstice',
-    ownerUid: 'preview-owner',
-    name: 'Lampe de Table Solstice',
-    sku: 'MV-LUM-008',
-    category: 'Luminaire',
-    description:
-      'Pied en laiton massif brossé à la main associé à une coupole en verre opalin soufflé diffusant une lumière chaude.',
-    price: 295,
-    costPrice: 125,
-    stock: 3,
-    lowStockThreshold: 5,
-    imageUrl: '/src/assets/images/product_brass_lamp_1795774275658.jpg',
-    active: true,
-    featured: true,
-    salesCount: 24,
-  },
-  {
-    id: 'prod_bougie_santal',
-    ownerUid: 'preview-owner',
-    name: 'Bougie Santal & Ambre Fumé',
-    sku: 'MV-PAR-021',
-    category: 'Parfum d’intérieur',
-    description:
-      'Cire végétale de colza et d’abeille coulée en atelier dans un pot apothicaire ambré, mèche de bois crépitante.',
-    price: 46,
-    costPrice: 14,
-    stock: 27,
-    lowStockThreshold: 8,
-    imageUrl: '/src/assets/images/product_amber_candle_1795774277123.jpg',
-    active: true,
-    featured: true,
-    salesCount: 72,
-  },
-  {
-    id: 'prod_pichet_argile',
-    ownerUid: 'preview-owner',
-    name: 'Pichet Sculptural Argile',
-    sku: 'MV-CER-019',
-    category: 'Céramique',
-    description:
-      'Pièce utilitaire aux lignes architecturales épurées, finition émail satiné intérieur pour le service de table.',
-    price: 84,
-    costPrice: 31,
+      'Pièce persillée issue d’élevages de plein air du Charolais, affinée 45 jours en cave de maturation pour une tendreté exceptionnelle.',
+    price: 68,
+    costPrice: 34,
     stock: 9,
     lowStockThreshold: 4,
-    imageUrl: '/src/assets/images/product_ceramic_vase_1795774275390.jpg',
+    imageUrl: '/src/assets/images/product_cote_boeuf_1795944255819.jpg',
     active: true,
-    featured: false,
-    salesCount: 19,
+    featured: true,
+    salesCount: 42,
   },
   {
-    id: 'prod_applique_laiton',
+    id: 'bch_magret_fermier',
     ownerUid: 'preview-owner',
-    name: 'Liseuse Murale Brossée',
-    sku: 'MV-LUM-012',
-    category: 'Luminaire',
+    name: 'Magrets de Canard Fermiers (Lot de 2)',
+    sku: 'BV-VOL-004',
+    category: 'Volaille fermière',
     description:
-      'Bras articulé en laiton brut patiné, variateur rotatif intégré pour chevets ou bibliothèques.',
-    price: 240,
-    costPrice: 98,
-    stock: 0,
-    lowStockThreshold: 3,
-    imageUrl: '/src/assets/images/product_brass_lamp_1795774275658.jpg',
-    active: true,
-    featured: false,
-    salesCount: 15,
-  },
-  {
-    id: 'prod_diffuseur_cedre',
-    ownerUid: 'preview-owner',
-    name: 'Brume d’Atelier Cèdre Blanc',
-    sku: 'MV-PAR-029',
-    category: 'Parfum d’intérieur',
-    description:
-      'Composition botanique de cèdre de l’Atlas, vétiver et écorce de bergamote dans un flacon ambré rechargeable.',
-    price: 54,
-    costPrice: 17,
+      'Canards élevés en liberté dans le Sud-Ouest, peau quadrillée prête à saisir à la poêle ou à la plancha.',
+    price: 29,
+    costPrice: 13,
     stock: 4,
     lowStockThreshold: 6,
-    imageUrl: '/src/assets/images/product_amber_candle_1795774277123.jpg',
+    imageUrl: '/src/assets/images/product_magret_canard_1795944255785.jpg',
+    active: true,
+    featured: true,
+    salesCount: 64,
+  },
+  {
+    id: 'bch_terrine_charcuterie',
+    ownerUid: 'preview-owner',
+    name: 'Terrine Maison & Saucisson d’Auvergne',
+    sku: 'BV-CHA-011',
+    category: 'Charcuterie maison',
+    description:
+      'Terrine de campagne aux pistaches et herbes fraîches accompagnée d’un saucisson pur porc affiné en montagne.',
+    price: 24,
+    costPrice: 9,
+    stock: 22,
+    lowStockThreshold: 8,
+    imageUrl: '/src/assets/images/product_terrine_charcuterie_1795944255994.jpg',
+    active: true,
+    featured: true,
+    salesCount: 89,
+  },
+  {
+    id: 'bch_entrecote_aubrac',
+    ownerUid: 'preview-owner',
+    name: 'Entrecôte Persillée d’Aubrac (350 g)',
+    sku: 'BV-BOV-003',
+    category: 'Bœuf maturé',
+    description:
+      'Découpe épaisse au couteau dans le train de côtes, goût franc et beurre noisette naturel à la cuisson.',
+    price: 26,
+    costPrice: 12,
+    stock: 16,
+    lowStockThreshold: 5,
+    imageUrl: '/src/assets/images/product_cote_boeuf_1795944255819.jpg',
     active: true,
     featured: false,
-    salesCount: 41,
+    salesCount: 53,
+  },
+  {
+    id: 'bch_supreme_volaille',
+    ownerUid: 'preview-owner',
+    name: 'Suprêmes de Volaille Fermière aux Herbes',
+    sku: 'BV-VOL-009',
+    category: 'Volaille fermière',
+    description:
+      'Blancs avec manchon levés sur carcasse, marinés légèrement au romarin et fleur de sel.',
+    price: 21,
+    costPrice: 9,
+    stock: 0,
+    lowStockThreshold: 4,
+    imageUrl: '/src/assets/images/product_magret_canard_1795944255785.jpg',
+    active: true,
+    featured: false,
+    salesCount: 31,
+  },
+  {
+    id: 'bch_plateau_aperitif',
+    ownerUid: 'preview-owner',
+    name: 'Plateau Dégustation Charcuteries Fines (600 g)',
+    sku: 'BV-CHA-018',
+    category: 'Charcuterie maison',
+    description:
+      'Assortiment tranché minute : jambon sec 18 mois, saucisson artisanal, terrine forestière et condiments.',
+    price: 38,
+    costPrice: 15,
+    stock: 5,
+    lowStockThreshold: 6,
+    imageUrl: '/src/assets/images/product_terrine_charcuterie_1795944255994.jpg',
+    active: true,
+    featured: false,
+    salesCount: 47,
   },
 ];
 
@@ -255,20 +264,10 @@ function getPastDateKey(daysAgo: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export async function seedInitialWorkspaceData(ownerUid: string): Promise<void> {
-  try {
-    await setDoc(doc(db, 'boutiques', 'main'), {
-      name: PREVIEW_BOUTIQUE.name,
-      tagline: PREVIEW_BOUTIQUE.tagline,
-      city: PREVIEW_BOUTIQUE.city,
-      ownerUid,
-      currency: 'EUR',
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, 'boutiques/main');
-  }
-
+async function writeCatalogAndLedgers(
+  ownerUid: string,
+  idSuffix = 'bch',
+): Promise<void> {
   const catalogBatch = writeBatch(db);
 
   for (const mod of DEFAULT_MODULES_TEMPLATE) {
@@ -319,18 +318,18 @@ export async function seedInitialWorkspaceData(ownerUid: string): Promise<void> 
   const ledgerBatch = writeBatch(db);
 
   const sampleSales = [
-    { id: 'sale_01', daysAgo: 13, prod: PREVIEW_PRODUCTS[0], qty: 2, channel: 'online' },
-    { id: 'sale_02', daysAgo: 12, prod: PREVIEW_PRODUCTS[2], qty: 4, channel: 'in_store' },
-    { id: 'sale_03', daysAgo: 10, prod: PREVIEW_PRODUCTS[1], qty: 1, channel: 'online' },
-    { id: 'sale_04', daysAgo: 9, prod: PREVIEW_PRODUCTS[5], qty: 3, channel: 'click_collect' },
-    { id: 'sale_05', daysAgo: 8, prod: PREVIEW_PRODUCTS[3], qty: 2, channel: 'online' },
-    { id: 'sale_06', daysAgo: 6, prod: PREVIEW_PRODUCTS[2], qty: 5, channel: 'online' },
-    { id: 'sale_07', daysAgo: 5, prod: PREVIEW_PRODUCTS[1], qty: 2, channel: 'click_collect' },
-    { id: 'sale_08', daysAgo: 4, prod: PREVIEW_PRODUCTS[0], qty: 3, channel: 'online' },
-    { id: 'sale_09', daysAgo: 3, prod: PREVIEW_PRODUCTS[4], qty: 1, channel: 'in_store' },
-    { id: 'sale_10', daysAgo: 2, prod: PREVIEW_PRODUCTS[2], qty: 6, channel: 'online' },
-    { id: 'sale_11', daysAgo: 1, prod: PREVIEW_PRODUCTS[1], qty: 1, channel: 'online' },
-    { id: 'sale_12', daysAgo: 0, prod: PREVIEW_PRODUCTS[0], qty: 2, channel: 'click_collect' },
+    { id: `${idSuffix}_sale_01`, daysAgo: 13, prod: PREVIEW_PRODUCTS[0], qty: 3, channel: 'click_collect' },
+    { id: `${idSuffix}_sale_02`, daysAgo: 12, prod: PREVIEW_PRODUCTS[2], qty: 6, channel: 'in_store' },
+    { id: `${idSuffix}_sale_03`, daysAgo: 10, prod: PREVIEW_PRODUCTS[1], qty: 4, channel: 'online' },
+    { id: `${idSuffix}_sale_04`, daysAgo: 9, prod: PREVIEW_PRODUCTS[5], qty: 5, channel: 'click_collect' },
+    { id: `${idSuffix}_sale_05`, daysAgo: 8, prod: PREVIEW_PRODUCTS[3], qty: 6, channel: 'in_store' },
+    { id: `${idSuffix}_sale_06`, daysAgo: 6, prod: PREVIEW_PRODUCTS[2], qty: 7, channel: 'online' },
+    { id: `${idSuffix}_sale_07`, daysAgo: 5, prod: PREVIEW_PRODUCTS[0], qty: 2, channel: 'click_collect' },
+    { id: `${idSuffix}_sale_08`, daysAgo: 4, prod: PREVIEW_PRODUCTS[3], qty: 5, channel: 'online' },
+    { id: `${idSuffix}_sale_09`, daysAgo: 3, prod: PREVIEW_PRODUCTS[4], qty: 4, channel: 'in_store' },
+    { id: `${idSuffix}_sale_10`, daysAgo: 2, prod: PREVIEW_PRODUCTS[1], qty: 5, channel: 'click_collect' },
+    { id: `${idSuffix}_sale_11`, daysAgo: 1, prod: PREVIEW_PRODUCTS[0], qty: 4, channel: 'online' },
+    { id: `${idSuffix}_sale_12`, daysAgo: 0, prod: PREVIEW_PRODUCTS[5], qty: 3, channel: 'click_collect' },
   ] as const;
 
   for (const s of sampleSales) {
@@ -338,7 +337,7 @@ export async function seedInitialWorkspaceData(ownerUid: string): Promise<void> 
     const margin = Number(((s.prod.price - s.prod.costPrice) * s.qty).toFixed(2));
     ledgerBatch.set(doc(db, 'sales_records', s.id), {
       ownerUid,
-      orderId: `ORD-HIST-${s.id.toUpperCase()}`,
+      orderId: `ORD-BCH-${s.id.toUpperCase()}`,
       productId: s.prod.id,
       productName: s.prod.name,
       category: s.prod.category,
@@ -355,36 +354,36 @@ export async function seedInitialWorkspaceData(ownerUid: string): Promise<void> 
 
   const initialMovements = [
     {
-      id: 'mov_01',
+      id: `${idSuffix}_mov_01`,
       product: PREVIEW_PRODUCTS[0],
-      delta: 16,
+      delta: 12,
       prev: 0,
-      next: 16,
-      reason: 'Réception atelier céramique',
+      next: 12,
+      reason: 'Sortie cave de maturation 45j',
     },
     {
-      id: 'mov_02',
+      id: `${idSuffix}_mov_02`,
       product: PREVIEW_PRODUCTS[0],
-      delta: -2,
-      prev: 16,
-      next: 14,
-      reason: 'Commande en ligne #CMD-2026-101',
+      delta: -3,
+      prev: 12,
+      next: 9,
+      reason: 'Click & Collect #CMD-4812',
     },
     {
-      id: 'mov_03',
+      id: `${idSuffix}_mov_03`,
       product: PREVIEW_PRODUCTS[1],
-      delta: -2,
-      prev: 5,
-      next: 3,
-      reason: 'Click & Collect #CMD-2026-102',
+      delta: -4,
+      prev: 8,
+      next: 4,
+      reason: 'Commandes en ligne du week-end',
     },
     {
-      id: 'mov_04',
+      id: `${idSuffix}_mov_04`,
       product: PREVIEW_PRODUCTS[2],
-      delta: 30,
+      delta: 25,
       prev: 0,
-      next: 30,
-      reason: 'Livraison cirier artisanal',
+      next: 25,
+      reason: 'Fabrication charcuterie du matin',
     },
   ];
 
@@ -406,4 +405,84 @@ export async function seedInitialWorkspaceData(ownerUid: string): Promise<void> 
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'stock_movements');
   }
+}
+
+export async function seedInitialWorkspaceData(ownerUid: string): Promise<void> {
+  try {
+    await setDoc(doc(db, 'boutiques', 'main'), {
+      name: PREVIEW_BOUTIQUE.name,
+      tagline: PREVIEW_BOUTIQUE.tagline,
+      city: PREVIEW_BOUTIQUE.city,
+      ownerUid,
+      currency: 'EUR',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'boutiques/main');
+  }
+
+  await writeCatalogAndLedgers(ownerUid, 'bch');
+}
+
+export async function applyBoucheriePresetToExistingStore(params: {
+  ownerUid: string;
+  existingProducts: Product[];
+  existingSales: SaleRecord[];
+  existingMovements: StockMovement[];
+  isAdmin: boolean;
+}): Promise<void> {
+  const {
+    ownerUid,
+    existingProducts,
+    existingSales,
+    existingMovements,
+    isAdmin,
+  } = params;
+
+  try {
+    await updateDoc(doc(db, 'boutiques', 'main'), {
+      name: PREVIEW_BOUTIQUE.name,
+      tagline: PREVIEW_BOUTIQUE.tagline,
+      city: PREVIEW_BOUTIQUE.city,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'boutiques/main');
+  }
+
+  for (const prod of existingProducts) {
+    try {
+      await deleteDoc(doc(db, 'products', prod.id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `products/${prod.id}`);
+    }
+  }
+
+  if (isAdmin) {
+    for (const s of existingSales) {
+      try {
+        await deleteDoc(doc(db, 'sales_records', s.id));
+      } catch (error) {
+        handleFirestoreError(
+          error,
+          OperationType.DELETE,
+          `sales_records/${s.id}`,
+        );
+      }
+    }
+    for (const m of existingMovements) {
+      try {
+        await deleteDoc(doc(db, 'stock_movements', m.id));
+      } catch (error) {
+        handleFirestoreError(
+          error,
+          OperationType.DELETE,
+          `stock_movements/${m.id}`,
+        );
+      }
+    }
+  }
+
+  const suffix = isAdmin ? 'bch' : `bch_${Date.now().toString(36)}`;
+  await writeCatalogAndLedgers(ownerUid, suffix);
 }

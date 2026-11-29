@@ -51,6 +51,7 @@ interface OwnerDashboardProps {
   onSignInGoogle: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onInitializeStore: () => Promise<void>;
+  onApplyBoucheriePreset: () => Promise<void>;
   onReturnToStorefront: () => void;
   onUpdateBoutique: (data: { name: string; tagline: string; city: string }) => Promise<void>;
   onSaveProduct: (
@@ -107,6 +108,7 @@ export function OwnerDashboard({
   onSignInGoogle,
   onSignOut,
   onInitializeStore,
+  onApplyBoucheriePreset,
   onReturnToStorefront,
   onUpdateBoutique,
   onSaveProduct,
@@ -167,9 +169,9 @@ export function OwnerDashboard({
   }, [boutique.name, boutique.tagline, boutique.city]);
 
   useEffect(() => {
-    setPromoCodeDraft(modules.promotions?.promoCode || 'ATELIER15');
-    setPromoPctDraft(String(modules.promotions?.promoDiscountPct ?? 15));
-    setPickupHoursDraft(String(modules.click_collect?.pickupDelayHours ?? 2));
+    setPromoCodeDraft(modules.promotions?.promoCode || 'BOUCHERIE10');
+    setPromoPctDraft(String(modules.promotions?.promoDiscountPct ?? 10));
+    setPickupHoursDraft(String(modules.click_collect?.pickupDelayHours ?? 1));
   }, [
     modules.promotions?.promoCode,
     modules.promotions?.promoDiscountPct,
@@ -179,11 +181,11 @@ export function OwnerDashboard({
   const openNewProductModal = () => {
     setEditingProduct(null);
     setFormName('');
-    setFormSku(`MV-${Math.floor(100 + Math.random() * 899)}`);
-    setFormCategory('Céramique');
+    setFormSku(`BV-${Math.floor(100 + Math.random() * 899)}`);
+    setFormCategory('Bœuf maturé');
     setFormDescription('');
-    setFormPrice('90');
-    setFormCostPrice('35');
+    setFormPrice('32');
+    setFormCostPrice('15');
     setFormStock('12');
     setFormThreshold(String(modules.low_stock_alerts?.defaultLowStockThreshold ?? 5));
     setFormImageUrl(STUDIO_IMAGE_OPTIONS[0].url);
@@ -1153,13 +1155,35 @@ export function OwnerDashboard({
             <div className="space-y-8">
               {/* Boutique Identity Settings */}
               <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
-                <div>
-                  <h2 className="text-sm font-semibold text-[#18181B]">
-                    Identité de la boutique vitrine
-                  </h2>
-                  <p className="text-xs text-[#71717A]">
-                    Ces informations s’affichent en temps réel sur votre vitrine publique.
-                  </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-[#18181B]">
+                      Identité de la boutique vitrine
+                    </h2>
+                    <p className="text-xs text-[#71717A]">
+                      Ces informations s’affichent en temps réel sur votre vitrine publique.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={actionBusy === 'preset-boucherie'}
+                    onClick={async () => {
+                      setActionBusy('preset-boucherie');
+                      try {
+                        await onApplyBoucheriePreset();
+                        setFeedbackMsg(
+                          'Modèle Boucherie Valmont appliqué (catalogue, stocks, modules et ventes).',
+                        );
+                      } finally {
+                        setActionBusy(null);
+                      }
+                    }}
+                    className="px-3.5 py-2 text-xs font-semibold border border-[#1B4332] text-[#1B4332] rounded-lg hover:bg-[#1B4332]/5 disabled:opacity-50 whitespace-nowrap cursor-pointer w-fit"
+                  >
+                    {actionBusy === 'preset-boucherie'
+                      ? 'Application...'
+                      : 'Charger l’exemple Boucherie'}
+                  </button>
                 </div>
                 <form
                   onSubmit={async (e) => {
@@ -1382,7 +1406,7 @@ export function OwnerDashboard({
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
                   maxLength={120}
-                  placeholder="Ex. Carafe Grès Brut"
+                  placeholder="Ex. Filet de Bœuf Charolais (500 g)"
                   className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                 />
               </div>

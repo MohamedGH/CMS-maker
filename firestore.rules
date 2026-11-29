@@ -246,7 +246,7 @@ service cloud.firestore {
         && incoming().ownerUid == existing().ownerUid
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'enabled', 'promoCode', 'promoDiscountPct', 'pickupDelayHours', 'defaultLowStockThreshold', 'updatedAt'
+          'name', 'description', 'enabled', 'promoCode', 'promoDiscountPct', 'pickupDelayHours', 'defaultLowStockThreshold', 'updatedAt'
         ]);
       allow delete: if false;
     }
