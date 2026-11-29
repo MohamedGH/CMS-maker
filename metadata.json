@@ -1,0 +1,6 @@
+{
+  "name": "Atelier Vitrine",
+  "description": "Plateforme modulaire de boutique vitrine, gestion des stocks, commandes en ligne et analytics de ventes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1635 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { User } from 'firebase/auth';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BarChart3,
+  Boxes,
+  CheckCircle2,
+  LayoutDashboard,
+  LogIn,
+  LogOut,
+  Minus,
+  Package,
+  Plus,
+  Puzzle,
+  ShoppingCart,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  BoutiqueConfig,
+  ModuleKey,
+  Order,
+  OrderStatus,
+  OwnerSection,
+  Product,
+  SaleRecord,
+  ShopModule,
+  StockMovement,
+} from '../types';
+import {
+  formatCurrency,
+  sanitizeId,
+  sanitizeText,
+  STUDIO_IMAGE_OPTIONS,
+} from '../data/seedData';
+import { ProductImage } from './ProductImage';
+import { AnalyticsView } from './AnalyticsView';
+
+interface OwnerDashboardProps {
+  user: User | null;
+  authReady: boolean;
+  isPersistedStore: boolean;
+  boutique: BoutiqueConfig;
+  products: Product[];
+  modules: Record<ModuleKey, ShopModule>;
+  moduleList: ShopModule[];
+  orders: Order[];
+  stockMovements: StockMovement[];
+  salesRecords: SaleRecord[];
+  onSignInGoogle: () => Promise<void>;
+  onSignOut: () => Promise<void>;
+  onInitializeStore: () => Promise<void>;
+  onReturnToStorefront: () => void;
+  onUpdateBoutique: (data: { name: string; tagline: string; city: string }) => Promise<void>;
+  onSaveProduct: (
+    product: Omit<Product, 'id' | 'ownerUid' | 'salesCount' | 'createdAt' | 'updatedAt'>,
+    existingId?: string,
+  ) => Promise<void>;
+  onDeleteProduct: (productId: string) => Promise<void>;
+  onAdjustStock: (payload: {
+    product: Product;
+    delta: number;
+    reason: string;
+    recordCounterSale?: boolean;
+  }) => Promise<void>;
+  onUpdateOrderStatus: (order: Order, nextStatus: OrderStatus) => Promise<void>;
+  onToggleModule: (mod: ShopModule, enabled: boolean) => Promise<void>;
+  onUpdateModuleConfig: (
+    mod: ShopModule,
+    patch: Partial<
+      Pick<
+        ShopModule,
+        'promoCode' | 'promoDiscountPct' | 'pickupDelayHours' | 'defaultLowStockThreshold'
+      >
+    >,
+  ) => Promise<void>;
+}
+
+const SECTION_LABELS: Record<OwnerSection, string> = {
+  overview: "Vue d'ensemble",
+  products: 'Catalogue & Articles',
+  inventory: 'Gestion des Stocks',
+  orders: 'Commandes en ligne',
+  analytics: 'Analytics Ventes',
+  modules: 'Modules & Boutique',
+};
+
+const ORDER_STATUS_META: Record<OrderStatus, { label: string; colorClass: string }> = {
+  pending: { label: 'En attente', colorClass: 'text-[#D97706]' },
+  confirmed: { label: 'Confirmée', colorClass: 'text-[#1B4332]' },
+  shipped: { label: 'Expédiée', colorClass: 'text-[#16A34A]' },
+  cancelled: { label: 'Annulée', colorClass: 'text-[#DC2626]' },
+};
+
+export function OwnerDashboard({
+  user,
+  authReady,
+  isPersistedStore,
+  boutique,
+  products,
+  modules,
+  moduleList,
+  orders,
+  stockMovements,
+  salesRecords,
+  onSignInGoogle,
+  onSignOut,
+  onInitializeStore,
+  onReturnToStorefront,
+  onUpdateBoutique,
+  onSaveProduct,
+  onDeleteProduct,
+  onAdjustStock,
+  onUpdateOrderStatus,
+  onToggleModule,
+  onUpdateModuleConfig,
+}: OwnerDashboardProps) {
+  const [section, setSection] = useState<OwnerSection>('overview');
+  const [productSearch, setProductSearch] = useState('');
+  const [inventoryFilter, setInventoryFilter] = useState<'all' | 'low' | 'out'>('all');
+  const [orderFilter, setOrderFilter] = useState<'all' | OrderStatus>('all');
+  const [actionBusy, setActionBusy] = useState<string | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+
+  // Add / Edit Product Modal State
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [formName, setFormName] = useState('');
+  const [formSku, setFormSku] = useState('');
+  const [formCategory, setFormCategory] = useState('Céramique');
+  const [formDescription, setFormDescription] = useState('');
+  const [formPrice, setFormPrice] = useState('85');
+  const [formCostPrice, setFormCostPrice] = useState('32');
+  const [formStock, setFormStock] = useState('10');
+  const [formThreshold, setFormThreshold] = useState('5');
+  const [formImageUrl, setFormImageUrl] = useState(STUDIO_IMAGE_OPTIONS[0].url);
+  const [formActive, setFormActive] = useState(true);
+  const [formFeatured, setFormFeatured] = useState(false);
+
+  // Stock Adjustment Modal State
+  const [stockTarget, setStockTarget] = useState<Product | null>(null);
+  const [stockDelta, setStockDelta] = useState('5');
+  const [stockReason, setStockReason] = useState('Réapprovisionnement fournisseur');
+  const [recordCounterSale, setRecordCounterSale] = useState(false);
+
+  // Boutique Identity Form State
+  const [storeNameInput, setStoreNameInput] = useState(boutique.name);
+  const [storeTaglineInput, setStoreTaglineInput] = useState(boutique.tagline);
+  const [storeCityInput, setStoreCityInput] = useState(boutique.city);
+
+  // Module inline config state
+  const [promoCodeDraft, setPromoCodeDraft] = useState(
+    modules.promotions?.promoCode || 'ATELIER15',
+  );
+  const [promoPctDraft, setPromoPctDraft] = useState(
+    String(modules.promotions?.promoDiscountPct ?? 15),
+  );
+  const [pickupHoursDraft, setPickupHoursDraft] = useState(
+    String(modules.click_collect?.pickupDelayHours ?? 2),
+  );
+
+  useEffect(() => {
+    setStoreNameInput(boutique.name);
+    setStoreTaglineInput(boutique.tagline);
+    setStoreCityInput(boutique.city);
+  }, [boutique.name, boutique.tagline, boutique.city]);
+
+  useEffect(() => {
+    setPromoCodeDraft(modules.promotions?.promoCode || 'ATELIER15');
+    setPromoPctDraft(String(modules.promotions?.promoDiscountPct ?? 15));
+    setPickupHoursDraft(String(modules.click_collect?.pickupDelayHours ?? 2));
+  }, [
+    modules.promotions?.promoCode,
+    modules.promotions?.promoDiscountPct,
+    modules.click_collect?.pickupDelayHours,
+  ]);
+
+  const openNewProductModal = () => {
+    setEditingProduct(null);
+    setFormName('');
+    setFormSku(`MV-${Math.floor(100 + Math.random() * 899)}`);
+    setFormCategory('Céramique');
+    setFormDescription('');
+    setFormPrice('90');
+    setFormCostPrice('35');
+    setFormStock('12');
+    setFormThreshold(String(modules.low_stock_alerts?.defaultLowStockThreshold ?? 5));
+    setFormImageUrl(STUDIO_IMAGE_OPTIONS[0].url);
+    setFormActive(true);
+    setFormFeatured(false);
+    setIsProductModalOpen(true);
+  };
+
+  const openEditProductModal = (prod: Product) => {
+    setEditingProduct(prod);
+    setFormName(prod.name);
+    setFormSku(prod.sku);
+    setFormCategory(prod.category);
+    setFormDescription(prod.description);
+    setFormPrice(String(prod.price));
+    setFormCostPrice(String(prod.costPrice));
+    setFormStock(String(prod.stock));
+    setFormThreshold(String(prod.lowStockThreshold));
+    setFormImageUrl(prod.imageUrl);
+    setFormActive(prod.active);
+    setFormFeatured(prod.featured);
+    setIsProductModalOpen(true);
+  };
+
+  const handleProductFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionBusy('save-product');
+    try {
+      await onSaveProduct(
+        {
+          name: sanitizeText(formName, 120),
+          sku: sanitizeId(formSku, 40).toUpperCase(),
+          category: sanitizeText(formCategory, 60) || 'Général',
+          description: sanitizeText(formDescription, 1000) || 'Article artisanal.',
+          price: Math.max(0, Number(formPrice) || 0),
+          costPrice: Math.max(0, Number(formCostPrice) || 0),
+          stock: Math.max(0, Math.round(Number(formStock) || 0)),
+          lowStockThreshold: Math.max(0, Math.round(Number(formThreshold) || 0)),
+          imageUrl: sanitizeText(formImageUrl, 500),
+          active: formActive,
+          featured: formFeatured,
+        },
+        editingProduct?.id,
+      );
+      setIsProductModalOpen(false);
+      setFeedbackMsg(
+        editingProduct
+          ? `Article « ${formName} » mis à jour.`
+          : `Article « ${formName} » ajouté à la vitrine.`,
+      );
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleStockModalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!stockTarget) return;
+    const parsedDelta = Math.round(Number(stockDelta) || 0);
+    if (parsedDelta === 0) return;
+    setActionBusy('adjust-stock');
+    try {
+      await onAdjustStock({
+        product: stockTarget,
+        delta: parsedDelta,
+        reason: sanitizeText(stockReason, 120) || 'Ajustement manuel',
+        recordCounterSale: parsedDelta < 0 && recordCounterSale,
+      });
+      setStockTarget(null);
+      setFeedbackMsg(`Stock mis à jour pour « ${stockTarget.name} ».`);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const lowStockProducts = useMemo(
+    () => products.filter((p) => p.stock > 0 && p.stock <= p.lowStockThreshold),
+    [products],
+  );
+  const outOfStockProducts = useMemo(
+    () => products.filter((p) => p.stock <= 0),
+    [products],
+  );
+  const pendingOrdersCount = useMemo(
+    () => orders.filter((o) => o.status === 'pending').length,
+    [orders],
+  );
+  const totalRevenue = useMemo(
+    () => salesRecords.reduce((sum, r) => sum + r.revenue, 0),
+    [salesRecords],
+  );
+  const totalMargin = useMemo(
+    () => salesRecords.reduce((sum, r) => sum + r.margin, 0),
+    [salesRecords],
+  );
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    return products.filter(
+      (p) =>
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q),
+    );
+  }, [products, productSearch]);
+
+  const filteredInventory = useMemo(() => {
+    return products.filter((p) => {
+      if (inventoryFilter === 'low') return p.stock > 0 && p.stock <= p.lowStockThreshold;
+      if (inventoryFilter === 'out') return p.stock <= 0;
+      return true;
+    });
+  }, [products, inventoryFilter]);
+
+  const filteredOrders = useMemo(() => {
+    if (orderFilter === 'all') return orders;
+    return orders.filter((o) => o.status === orderFilter);
+  }, [orders, orderFilter]);
+
+  // Auth Gate
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#F7F7F5] flex items-center justify-center p-6">
+        <div className="bg-white border border-[#E6E4DE] rounded-xl p-8 max-w-sm w-full text-center space-y-3">
+          <p className="text-sm font-medium text-[#18181B]">
+            Vérification de la session propriétaire...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-[#F7F7F5] flex items-center justify-center p-6">
+        <div className="bg-white border border-[#E6E4DE] rounded-xl p-8 lg:p-10 max-w-md w-full space-y-6">
+          <div className="space-y-2">
+            <p className="text-xs text-[#71717A]">Espace Propriétaire</p>
+            <h1 className="font-serif text-3xl font-semibold text-[#18181B]">
+              {boutique.name}
+            </h1>
+            <p className="text-sm text-[#52525B] leading-relaxed">
+              Connectez-vous avec votre compte Google pour ajouter des articles,
+              piloter vos stocks, consulter vos analytics et activer les modules de
+              votre vitrine.
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => void onSignInGoogle()}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] transition-colors cursor-pointer"
+            >
+              <LogIn className="w-4 h-4" />
+              Connexion Propriétaire avec Google
+            </button>
+            <button
+              type="button"
+              onClick={onReturnToStorefront}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-[#52525B] border border-[#E6E4DE] rounded-lg hover:bg-[#FAF9F6] transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Retourner à la boutique vitrine
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Initialization Gate if boutique hasn't been created in Firestore yet
+  if (!isPersistedStore) {
+    return (
+      <div className="min-h-screen bg-[#F7F7F5] flex items-center justify-center p-6">
+        <div className="bg-white border border-[#E6E4DE] rounded-xl p-8 lg:p-10 max-w-lg w-full space-y-6">
+          <div className="space-y-2">
+            <p className="text-xs text-[#71717A]">
+              Connecté en tant que {user.email}
+            </p>
+            <h1 className="font-serif text-3xl font-semibold text-[#18181B]">
+              Initialiser votre boutique vitrine
+            </h1>
+            <p className="text-sm text-[#52525B] leading-relaxed">
+              Votre base Firestore est prête. Déployez le catalogue initial, les 7
+              modules configurables et l’historique de démonstration pour commencer
+              immédiatement.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              type="button"
+              disabled={actionBusy === 'init'}
+              onClick={async () => {
+                setActionBusy('init');
+                try {
+                  await onInitializeStore();
+                } finally {
+                  setActionBusy(null);
+                }
+              }}
+              className="flex-1 px-4 py-3 text-sm font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {actionBusy === 'init'
+                ? 'Initialisation en cours...'
+                : 'Initialiser la boutique & modules'}
+            </button>
+            <button
+              type="button"
+              onClick={onReturnToStorefront}
+              className="px-4 py-3 text-xs font-medium text-[#52525B] border border-[#E6E4DE] rounded-lg hover:bg-[#FAF9F6] cursor-pointer"
+            >
+              Voir la vitrine
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const navItems: {
+    id: OwnerSection;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    counter?: number;
+  }[] = [
+    { id: 'overview', label: "Vue d'ensemble", icon: LayoutDashboard },
+    { id: 'products', label: 'Articles', icon: Package, counter: products.length },
+    {
+      id: 'inventory',
+      label: 'Stocks',
+      icon: Boxes,
+      counter: lowStockProducts.length + outOfStockProducts.length,
+    },
+    {
+      id: 'orders',
+      label: 'Commandes',
+      icon: ShoppingCart,
+      counter: pendingOrdersCount,
+    },
+    { id: 'analytics', label: 'Analytics Ventes', icon: BarChart3 },
+    { id: 'modules', label: 'Modules', icon: Puzzle },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#F7F7F5] text-[#18181B] flex flex-col lg:flex-row">
+      {/* Sidebar Navigation (260px on desktop) */}
+      <aside className="w-full lg:w-[260px] bg-white border-b lg:border-b-0 lg:border-r border-[#E6E4DE] flex flex-col justify-between shrink-0">
+        <div>
+          <div className="px-6 h-16 border-b border-[#E6E4DE] flex items-center justify-between">
+            <span className="font-serif text-xl font-semibold text-[#18181B] truncate">
+              {boutique.name}
+            </span>
+            <span className="text-[11px] font-medium text-[#71717A] shrink-0">
+              Pro
+            </span>
+          </div>
+
+          <nav className="p-3 flex lg:flex-col gap-1 overflow-x-auto">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSection(item.id)}
+                  className={`flex items-center justify-between gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'bg-[#1B4332] text-white'
+                      : 'text-[#52525B] hover:bg-[#FAF9F6] hover:text-[#18181B]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.counter !== undefined && item.counter > 0 && (
+                    <span
+                      className={`text-xs font-mono tabular-nums ${
+                        active ? 'text-white/85' : 'text-[#71717A]'
+                      }`}
+                    >
+                      {item.counter}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="p-4 border-t border-[#E6E4DE] space-y-2 hidden lg:block">
+          <button
+            type="button"
+            onClick={onReturnToStorefront}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-[#18181B] bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg hover:bg-[#F1F0EC] transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Voir la vitrine publique
+          </button>
+          <div className="pt-2 flex items-center justify-between gap-2 text-xs text-[#71717A]">
+            <span className="truncate">{user.email}</span>
+            <button
+              type="button"
+              onClick={() => void onSignOut()}
+              aria-label="Se déconnecter"
+              className="p-1.5 text-[#52525B] hover:text-[#DC2626] rounded cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Workspace */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Contextual Top Header */}
+        <header className="h-16 bg-white border-b border-[#E6E4DE] px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2 text-sm min-w-0">
+            <span className="text-[#71717A] hidden sm:inline">Espace Propriétaire</span>
+            <span className="text-[#71717A] hidden sm:inline">/</span>
+            <h1 className="font-semibold text-[#18181B] truncate">
+              {SECTION_LABELS[section]}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={onReturnToStorefront}
+              className="lg:hidden px-3 py-1.5 text-xs font-medium border border-[#E6E4DE] rounded-lg whitespace-nowrap"
+            >
+              Vitrine
+            </button>
+            <button
+              type="button"
+              onClick={openNewProductModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Nouvel article
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 p-6 lg:p-8 max-w-[1320px] w-full mx-auto space-y-6">
+          {feedbackMsg && (
+            <div className="bg-white border border-[#E6E4DE] rounded-lg px-4 py-3 flex items-center justify-between text-xs text-[#18181B]">
+              <span className="inline-flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-[#16A34A]" />
+                {feedbackMsg}
+              </span>
+              <button
+                type="button"
+                onClick={() => setFeedbackMsg(null)}
+                className="text-[#71717A] hover:text-[#18181B]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* SECTION 1: OVERVIEW */}
+          {section === 'overview' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                <div className="bg-white border border-[#E6E4DE] rounded-xl p-5 space-y-1">
+                  <p className="text-xs text-[#71717A]">Chiffre d’affaires cumulé</p>
+                  <p className="text-2xl font-mono font-semibold tabular-nums">
+                    {formatCurrency(totalRevenue)}
+                  </p>
+                  <p className="text-xs text-[#16A34A] tabular-nums">
+                    Marge brute : {formatCurrency(totalMargin)}
+                  </p>
+                </div>
+
+                <div className="bg-white border border-[#E6E4DE] rounded-xl p-5 space-y-1">
+                  <p className="text-xs text-[#71717A]">Commandes en ligne</p>
+                  <p className="text-2xl font-mono font-semibold tabular-nums">
+                    {orders.length}
+                  </p>
+                  <p className="text-xs text-[#52525B] tabular-nums">
+                    {pendingOrdersCount} en attente de validation
+                  </p>
+                </div>
+
+                <div className="bg-white border border-[#E6E4DE] rounded-xl p-5 space-y-1">
+                  <p className="text-xs text-[#71717A]">Références catalogue</p>
+                  <p className="text-2xl font-mono font-semibold tabular-nums">
+                    {products.length}
+                  </p>
+                  <p className="text-xs text-[#52525B] tabular-nums">
+                    {products.filter((p) => p.active).length} visibles en vitrine
+                  </p>
+                </div>
+
+                <div className="bg-white border border-[#E6E4DE] rounded-xl p-5 space-y-1">
+                  <p className="text-xs text-[#71717A]">Santé des stocks</p>
+                  <p className="text-2xl font-mono font-semibold tabular-nums">
+                    {lowStockProducts.length + outOfStockProducts.length}
+                  </p>
+                  <p className="text-xs text-[#D97706] tabular-nums">
+                    {lowStockProducts.length} faibles · {outOfStockProducts.length} ruptures
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-7 bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-[#18181B]">
+                      Modules actifs de la boutique
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setSection('modules')}
+                      className="text-xs font-medium text-[#1B4332] hover:underline cursor-pointer"
+                    >
+                      Tout configurer
+                    </button>
+                  </div>
+
+                  <div className="divide-y divide-[#E6E4DE]">
+                    {moduleList.map((mod) => (
+                      <div
+                        key={mod.id}
+                        className="py-3 flex items-center justify-between gap-4"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-[#18181B]">
+                            {mod.name}
+                          </p>
+                          <p className="text-xs text-[#71717A] truncate">
+                            {mod.description}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void onToggleModule(mod, !mod.enabled)}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            mod.enabled
+                              ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                              : 'bg-white text-[#52525B] border-[#E6E4DE] hover:bg-[#FAF9F6]'
+                          }`}
+                        >
+                          {mod.enabled ? 'Activé' : 'Désactivé'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-[#18181B]">
+                      Articles à surveiller
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setSection('inventory')}
+                      className="text-xs font-medium text-[#1B4332] hover:underline cursor-pointer"
+                    >
+                      Gérer les stocks
+                    </button>
+                  </div>
+
+                  {lowStockProducts.length + outOfStockProducts.length === 0 ? (
+                    <p className="text-sm text-[#71717A] py-8 text-center">
+                      Tous les niveaux de stock sont conformes aux seuils définis.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#E6E4DE]">
+                      {[...outOfStockProducts, ...lowStockProducts].map((p) => (
+                        <div
+                          key={p.id}
+                          className="py-3 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-[#18181B] truncate">
+                              {p.name}
+                            </p>
+                            <p className="text-xs font-mono text-[#71717A]">
+                              {p.sku} · Seuil {p.lowStockThreshold}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-3 shrink-0">
+                            <span
+                              className={`text-xs font-mono font-semibold tabular-nums ${
+                                p.stock <= 0 ? 'text-[#DC2626]' : 'text-[#D97706]'
+                              }`}
+                            >
+                              {p.stock <= 0 ? 'Rupture' : `${p.stock} restants`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStockTarget(p);
+                                setStockDelta('10');
+                                setStockReason('Réapprovisionnement atelier');
+                                setRecordCounterSale(false);
+                              }}
+                              className="px-2.5 py-1 text-xs font-medium border border-[#E6E4DE] rounded-md hover:bg-[#FAF9F6] cursor-pointer"
+                            >
+                              + Stock
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 2: PRODUCTS CRUD */}
+          {section === 'products' && (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <input
+                  type="search"
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                  placeholder="Filtrer par nom, SKU ou catégorie..."
+                  className="px-3.5 py-2 text-sm bg-white border border-[#E6E4DE] rounded-lg w-full sm:w-80"
+                />
+                <button
+                  type="button"
+                  onClick={openNewProductModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] whitespace-nowrap w-fit cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Ajouter un article
+                </button>
+              </div>
+
+              <div className="bg-white border border-[#E6E4DE] rounded-xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-[#E6E4DE] text-xs text-[#71717A] text-left bg-[#FAF9F6]">
+                        <th className="py-3 px-4 font-medium">Article</th>
+                        <th className="py-3 px-4 font-medium">SKU</th>
+                        <th className="py-3 px-4 font-medium">Catégorie</th>
+                        <th className="py-3 px-4 font-medium text-right">Prix vente</th>
+                        <th className="py-3 px-4 font-medium text-right">Coût</th>
+                        <th className="py-3 px-4 font-medium text-right">Stock</th>
+                        <th className="py-3 px-4 font-medium">Vitrine</th>
+                        <th className="py-3 px-4 font-medium text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6E4DE]">
+                      {filteredProducts.map((p) => (
+                        <tr key={p.id} className="hover:bg-[#FAF9F6]">
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-md overflow-hidden bg-[#F1F0EC] border border-[#E6E4DE] shrink-0">
+                                <ProductImage src={p.imageUrl} alt={p.name} />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="font-medium text-[#18181B] truncate max-w-[220px]">
+                                  {p.name}
+                                </p>
+                                {p.featured && (
+                                  <span className="text-[11px] text-[#9A6B2F]">
+                                    Pièce mise en avant
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 font-mono text-xs text-[#52525B]">
+                            {p.sku}
+                          </td>
+                          <td className="py-3 px-4 text-[#52525B]">{p.category}</td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums font-medium">
+                            {formatCurrency(p.price)}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-[#71717A]">
+                            {formatCurrency(p.costPrice)}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums">
+                            {p.stock}
+                          </td>
+                          <td className="py-3 px-4 text-xs">
+                            <span
+                              className={
+                                p.active ? 'text-[#16A34A] font-medium' : 'text-[#71717A]'
+                              }
+                            >
+                              {p.active ? 'Publié' : 'Masqué'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openEditProductModal(p)}
+                                className="px-2.5 py-1 text-xs font-medium border border-[#E6E4DE] rounded-md hover:bg-[#F1F0EC] cursor-pointer"
+                              >
+                                Modifier
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteProduct(p.id)}
+                                aria-label={`Supprimer ${p.name}`}
+                                className="p-1.5 text-[#71717A] hover:text-[#DC2626] rounded-md cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 3: INVENTORY MANAGEMENT */}
+          {section === 'inventory' && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-1 p-1 bg-[#EAE8E1] rounded-lg">
+                  {(
+                    [
+                      { id: 'all', label: `Tout (${products.length})` },
+                      { id: 'low', label: `Stock faible (${lowStockProducts.length})` },
+                      { id: 'out', label: `Ruptures (${outOfStockProducts.length})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setInventoryFilter(f.id)}
+                      className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+                        inventoryFilter === f.id
+                          ? 'bg-white text-[#18181B] shadow-sm'
+                          : 'text-[#52525B]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-white border border-[#E6E4DE] rounded-xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-[#E6E4DE] text-xs text-[#71717A] text-left bg-[#FAF9F6]">
+                        <th className="py-3 px-4 font-medium">Article / SKU</th>
+                        <th className="py-3 px-4 font-medium">État</th>
+                        <th className="py-3 px-4 font-medium text-right">Seuil alerte</th>
+                        <th className="py-3 px-4 font-medium text-right">Stock actuel</th>
+                        <th className="py-3 px-4 font-medium text-right">Valeur (coût)</th>
+                        <th className="py-3 px-4 font-medium text-right">Ajustement rapide</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6E4DE]">
+                      {filteredInventory.map((p) => {
+                        const isOut = p.stock <= 0;
+                        const isLow = p.stock > 0 && p.stock <= p.lowStockThreshold;
+                        return (
+                          <tr key={p.id} className="hover:bg-[#FAF9F6]">
+                            <td className="py-3 px-4">
+                              <p className="font-medium text-[#18181B]">{p.name}</p>
+                              <p className="text-xs font-mono text-[#71717A]">{p.sku}</p>
+                            </td>
+                            <td className="py-3 px-4 text-xs font-medium">
+                              {isOut ? (
+                                <span className="inline-flex items-center gap-1 text-[#DC2626]">
+                                  <AlertTriangle className="w-3.5 h-3.5" />
+                                  Rupture
+                                </span>
+                              ) : isLow ? (
+                                <span className="inline-flex items-center gap-1 text-[#D97706]">
+                                  <AlertTriangle className="w-3.5 h-3.5" />
+                                  Stock faible
+                                </span>
+                              ) : (
+                                <span className="text-[#16A34A]">Nominal</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono tabular-nums text-[#71717A]">
+                              {p.lowStockThreshold}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold">
+                              {p.stock}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono tabular-nums text-[#52525B]">
+                              {formatCurrency(p.stock * p.costPrice)}
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={p.stock <= 0}
+                                  onClick={() =>
+                                    void onAdjustStock({
+                                      product: p,
+                                      delta: -1,
+                                      reason: 'Sortie manuelle',
+                                    })
+                                  }
+                                  className="p-1.5 border border-[#E6E4DE] rounded-md hover:bg-[#F1F0EC] disabled:opacity-40 cursor-pointer"
+                                  aria-label="Retirer 1"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void onAdjustStock({
+                                      product: p,
+                                      delta: 1,
+                                      reason: 'Entrée rapide',
+                                    })
+                                  }
+                                  className="p-1.5 border border-[#E6E4DE] rounded-md hover:bg-[#F1F0EC] cursor-pointer"
+                                  aria-label="Ajouter 1"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setStockTarget(p);
+                                    setStockDelta('10');
+                                    setStockReason('Réapprovisionnement fournisseur');
+                                    setRecordCounterSale(false);
+                                  }}
+                                  className="px-2.5 py-1 text-xs font-medium border border-[#E6E4DE] rounded-md hover:bg-[#F1F0EC] cursor-pointer"
+                                >
+                                  Mouvement
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {modules.low_stock_alerts?.enabled && (
+                <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
+                  <h2 className="text-sm font-semibold text-[#18181B]">
+                    Journal d’audit des mouvements de stock
+                  </h2>
+                  {stockMovements.length === 0 ? (
+                    <p className="text-xs text-[#71717A]">
+                      Aucun mouvement enregistré pour le moment.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#E6E4DE]">
+                      {stockMovements.slice(0, 12).map((mov) => (
+                        <div
+                          key={mov.id}
+                          className="py-2.5 flex items-center justify-between gap-4 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-medium text-[#18181B]">
+                              {mov.productName}
+                            </span>
+                            <span className="text-[#71717A] mx-2">·</span>
+                            <span className="text-[#52525B]">{mov.reason}</span>
+                          </div>
+                          <div className="font-mono tabular-nums shrink-0 flex items-center gap-3">
+                            <span
+                              className={
+                                mov.delta >= 0
+                                  ? 'text-[#16A34A] font-semibold'
+                                  : 'text-[#DC2626] font-semibold'
+                              }
+                            >
+                              {mov.delta >= 0 ? `+${mov.delta}` : mov.delta}
+                            </span>
+                            <span className="text-[#71717A]">
+                              {mov.previousStock} → {mov.newStock}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* SECTION 4: ONLINE ORDERS */}
+          {section === 'orders' && (
+            <div className="space-y-4">
+              {!modules.online_ordering?.enabled && (
+                <div className="bg-white border border-[#E6E4DE] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-semibold text-[#18181B]">
+                      Le module « Commande en ligne » est actuellement désactivé
+                    </p>
+                    <p className="text-xs text-[#52525B]">
+                      Les visiteurs ne peuvent pas passer de nouvelle commande sur la
+                      vitrine tant que le module est en pause.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void onToggleModule(modules.online_ordering, true)
+                    }
+                    className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] whitespace-nowrap cursor-pointer"
+                  >
+                    Réactiver la commande en ligne
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center gap-1 p-1 bg-[#EAE8E1] rounded-lg w-fit overflow-x-auto">
+                {(
+                  [
+                    { id: 'all', label: 'Toutes' },
+                    { id: 'pending', label: 'En attente' },
+                    { id: 'confirmed', label: 'Confirmées' },
+                    { id: 'shipped', label: 'Expédiées' },
+                    { id: 'cancelled', label: 'Annulées' },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setOrderFilter(st.id)}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer ${
+                      orderFilter === st.id
+                        ? 'bg-white text-[#18181B] shadow-sm'
+                        : 'text-[#52525B]'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+
+              {filteredOrders.length === 0 ? (
+                <div className="bg-white border border-[#E6E4DE] rounded-xl p-12 text-center space-y-2">
+                  <p className="text-sm font-medium text-[#18181B]">
+                    Aucune commande dans cette vue
+                  </p>
+                  <p className="text-xs text-[#71717A]">
+                    Passez une commande test depuis la vitrine publique lorsque le
+                    module Commande en ligne est actif.
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-white border border-[#E6E4DE] rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-[#E6E4DE] text-xs text-[#71717A] text-left bg-[#FAF9F6]">
+                          <th className="py-3 px-4 font-medium">N° Commande</th>
+                          <th className="py-3 px-4 font-medium">Client</th>
+                          <th className="py-3 px-4 font-medium">Articles</th>
+                          <th className="py-3 px-4 font-medium">Mode</th>
+                          <th className="py-3 px-4 font-medium text-right">Total</th>
+                          <th className="py-3 px-4 font-medium">Statut</th>
+                          <th className="py-3 px-4 font-medium text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E6E4DE]">
+                        {filteredOrders.map((ord) => {
+                          const meta = ORDER_STATUS_META[ord.status];
+                          return (
+                            <tr key={ord.id} className="hover:bg-[#FAF9F6]">
+                              <td className="py-3 px-4 font-mono text-xs font-semibold">
+                                {ord.orderNumber}
+                              </td>
+                              <td className="py-3 px-4">
+                                <p className="font-medium text-[#18181B]">
+                                  {ord.customerName}
+                                </p>
+                                <p className="text-xs text-[#71717A]">
+                                  {ord.customerEmail}
+                                </p>
+                              </td>
+                              <td className="py-3 px-4 text-xs text-[#52525B] max-w-[240px] truncate">
+                                {ord.itemsSummary}
+                              </td>
+                              <td className="py-3 px-4 text-xs text-[#52525B]">
+                                {ord.deliveryMode === 'click_collect'
+                                  ? 'Click & Collect'
+                                  : 'Livraison'}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold">
+                                {formatCurrency(ord.total)}
+                              </td>
+                              <td className="py-3 px-4 text-xs font-medium">
+                                <span className={meta.colorClass}>{meta.label}</span>
+                              </td>
+                              <td className="py-3 px-4 text-right">
+                                <div className="inline-flex items-center gap-2">
+                                  {ord.status === 'pending' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void onUpdateOrderStatus(ord, 'confirmed')
+                                        }
+                                        className="px-2.5 py-1 text-xs font-semibold bg-[#1B4332] text-white rounded-md hover:bg-[#143326] whitespace-nowrap cursor-pointer"
+                                      >
+                                        Valider & Déduire stock
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void onUpdateOrderStatus(ord, 'cancelled')
+                                        }
+                                        className="px-2.5 py-1 text-xs font-medium text-[#DC2626] border border-[#E6E4DE] rounded-md hover:bg-[#FAF9F6] cursor-pointer"
+                                      >
+                                        Annuler
+                                      </button>
+                                    </>
+                                  )}
+                                  {ord.status === 'confirmed' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void onUpdateOrderStatus(ord, 'shipped')
+                                      }
+                                      className="px-2.5 py-1 text-xs font-semibold bg-[#18181B] text-white rounded-md hover:bg-[#27272A] whitespace-nowrap cursor-pointer"
+                                    >
+                                      Marquer expédiée
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* SECTION 5: DETAILED ANALYTICS */}
+          {section === 'analytics' && (
+            <AnalyticsView
+              salesRecords={salesRecords}
+              products={products}
+              moduleEnabled={modules.detailed_analytics?.enabled ?? true}
+              onEnableModule={() =>
+                onToggleModule(modules.detailed_analytics, true)
+              }
+            />
+          )}
+
+          {/* SECTION 6: MODULES & BOUTIQUE CONFIG */}
+          {section === 'modules' && (
+            <div className="space-y-8">
+              {/* Boutique Identity Settings */}
+              <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#18181B]">
+                    Identité de la boutique vitrine
+                  </h2>
+                  <p className="text-xs text-[#71717A]">
+                    Ces informations s’affichent en temps réel sur votre vitrine publique.
+                  </p>
+                </div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    await onUpdateBoutique({
+                      name: sanitizeText(storeNameInput, 80),
+                      tagline: sanitizeText(storeTaglineInput, 160),
+                      city: sanitizeText(storeCityInput, 60),
+                    });
+                    setFeedbackMsg('Identité de la boutique enregistrée.');
+                  }}
+                  className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end"
+                >
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-[#52525B]">
+                      Nom de la boutique
+                    </label>
+                    <input
+                      type="text"
+                      value={storeNameInput}
+                      onChange={(e) => setStoreNameInput(e.target.value)}
+                      maxLength={80}
+                      className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-[#52525B]">
+                      Ville / Quartier
+                    </label>
+                    <input
+                      type="text"
+                      value={storeCityInput}
+                      onChange={(e) => setStoreCityInput(e.target.value)}
+                      maxLength={60}
+                      className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                    />
+                  </div>
+                  <div className="space-y-1 md:col-span-2">
+                    <label className="text-xs font-medium text-[#52525B]">
+                      Description d’accroche
+                    </label>
+                    <input
+                      type="text"
+                      value={storeTaglineInput}
+                      onChange={(e) => setStoreTaglineInput(e.target.value)}
+                      maxLength={160}
+                      className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 text-xs font-semibold bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] h-[38px] cursor-pointer"
+                  >
+                    Enregistrer l’identité
+                  </button>
+                </form>
+              </div>
+
+              {/* Modular Features Grid */}
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-base font-semibold text-[#18181B]">
+                    Catalogue des modules fonctionnels
+                  </h2>
+                  <p className="text-xs text-[#71717A]">
+                    Chaque capacité de la vitrine et du back-office fonctionne comme un
+                    module indépendant activable à la carte.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {moduleList.map((mod) => (
+                    <div
+                      key={mod.id}
+                      className="bg-white border border-[#E6E4DE] rounded-xl p-6 flex flex-col justify-between gap-5"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-xs text-[#71717A]">
+                          <span className="capitalize">Module · {mod.category}</span>
+                          <span
+                            className={`font-medium ${
+                              mod.enabled ? 'text-[#16A34A]' : 'text-[#71717A]'
+                            }`}
+                          >
+                            {mod.enabled ? 'Actif' : 'Inactif'}
+                          </span>
+                        </div>
+                        <h3 className="text-base font-semibold text-[#18181B]">
+                          {mod.name}
+                        </h3>
+                        <p className="text-xs text-[#52525B] leading-relaxed">
+                          {mod.description}
+                        </p>
+                      </div>
+
+                      {/* Module-specific configuration controls */}
+                      {mod.key === 'promotions' && mod.enabled && (
+                        <div className="pt-3 border-t border-[#E6E4DE] flex items-end gap-2">
+                          <div className="flex-1 space-y-1">
+                            <label className="text-[11px] text-[#71717A]">Code promo</label>
+                            <input
+                              type="text"
+                              value={promoCodeDraft}
+                              onChange={(e) => setPromoCodeDraft(e.target.value.toUpperCase())}
+                              maxLength={32}
+                              className="w-full px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-md"
+                            />
+                          </div>
+                          <div className="w-20 space-y-1">
+                            <label className="text-[11px] text-[#71717A]">Remise %</label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={90}
+                              value={promoPctDraft}
+                              onChange={(e) => setPromoPctDraft(e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-md"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onUpdateModuleConfig(mod, {
+                                promoCode: sanitizeId(promoCodeDraft, 32),
+                                promoDiscountPct: Math.min(
+                                  90,
+                                  Math.max(1, Math.round(Number(promoPctDraft) || 10)),
+                                ),
+                              });
+                              setFeedbackMsg('Paramètres promotionnels mis à jour.');
+                            }}
+                            className="px-3 py-1.5 text-xs font-medium bg-[#18181B] text-white rounded-md cursor-pointer"
+                          >
+                            Appliquer
+                          </button>
+                        </div>
+                      )}
+
+                      {mod.key === 'click_collect' && mod.enabled && (
+                        <div className="pt-3 border-t border-[#E6E4DE] flex items-end gap-2">
+                          <div className="flex-1 space-y-1">
+                            <label className="text-[11px] text-[#71717A]">
+                              Délai de préparation (heures)
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={72}
+                              value={pickupHoursDraft}
+                              onChange={(e) => setPickupHoursDraft(e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-md"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onUpdateModuleConfig(mod, {
+                                pickupDelayHours: Math.min(
+                                  72,
+                                  Math.max(1, Math.round(Number(pickupHoursDraft) || 2)),
+                                ),
+                              });
+                              setFeedbackMsg('Délai Click & Collect mis à jour.');
+                            }}
+                            className="px-3 py-1.5 text-xs font-medium bg-[#18181B] text-white rounded-md cursor-pointer"
+                          >
+                            Appliquer
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="pt-3 border-t border-[#E6E4DE] flex items-center justify-between">
+                        <span className="text-xs font-mono text-[#71717A]">
+                          {mod.key}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void onToggleModule(mod, !mod.enabled)}
+                          className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                            mod.enabled
+                              ? 'bg-[#FAF9F6] text-[#18181B] border border-[#E6E4DE] hover:bg-[#F1F0EC]'
+                              : 'bg-[#1B4332] text-white hover:bg-[#143326]'
+                          }`}
+                        >
+                          {mod.enabled ? 'Désactiver le module' : 'Activer le module'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Add / Edit Product Modal */}
+      {isProductModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white border border-[#E6E4DE] rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
+            <div className="px-6 py-4 border-b border-[#E6E4DE] flex items-center justify-between">
+              <h2 className="text-base font-semibold text-[#18181B]">
+                {editingProduct ? 'Modifier l’article' : 'Nouvel article en vitrine'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsProductModalOpen(false)}
+                className="p-1 text-[#71717A] hover:text-[#18181B]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleProductFormSubmit} className="p-6 space-y-4">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[#52525B]">Nom de l’article</label>
+                <input
+                  type="text"
+                  required
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
+                  maxLength={120}
+                  placeholder="Ex. Carafe Grès Brut"
+                  className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-[#52525B]">SKU</label>
+                  <input
+                    type="text"
+                    required
+                    value={formSku}
+                    onChange={(e) => setFormSku(e.target.value)}
+                    maxLength={40}
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-[#52525B]">Catégorie</label>
+                  <input
+                    type="text"
+                    required
+                    value={formCategory}
+                    onChange={(e) => setFormCategory(e.target.value)}
+                    maxLength={60}
+                    className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-[#52525B]">Prix (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={formPrice}
+                    onChange={(e) => setFormPrice(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-[#52525B]">Coût (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={formCostPrice}
+                    onChange={(e) => setFormCostPrice(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-[#52525B]">Stock</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={formStock}
+                    onChange={(e) => setFormStock(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-[#52525B]">Seuil</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={formThreshold}
+                    onChange={(e) => setFormThreshold(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[#52525B]">
+                  Visuel studio ou URL image
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {STUDIO_IMAGE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.url}
+                      type="button"
+                      onClick={() => setFormImageUrl(opt.url)}
+                      className={`px-2.5 py-1 text-xs rounded-md border cursor-pointer ${
+                        formImageUrl === opt.url
+                          ? 'border-[#1B4332] bg-[#1B4332]/10 text-[#1B4332] font-medium'
+                          : 'border-[#E6E4DE] text-[#52525B]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={formImageUrl}
+                  onChange={(e) => setFormImageUrl(e.target.value)}
+                  maxLength={500}
+                  placeholder="/src/assets/images/..."
+                  className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[#52525B]">Description</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={formDescription}
+                  onChange={(e) => setFormDescription(e.target.value)}
+                  maxLength={1000}
+                  className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg resize-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-6 text-xs text-[#18181B]">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formActive}
+                    onChange={(e) => setFormActive(e.target.checked)}
+                    className="rounded border-[#E6E4DE]"
+                  />
+                  Visible sur la vitrine
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formFeatured}
+                    onChange={(e) => setFormFeatured(e.target.checked)}
+                    className="rounded border-[#E6E4DE]"
+                  />
+                  Pièce signature
+                </label>
+              </div>
+
+              <div className="pt-3 border-t border-[#E6E4DE] flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsProductModalOpen(false)}
+                  className="px-4 py-2 text-xs font-medium border border-[#E6E4DE] rounded-lg hover:bg-[#FAF9F6]"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionBusy === 'save-product'}
+                  className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] disabled:opacity-50 cursor-pointer"
+                >
+                  {actionBusy === 'save-product'
+                    ? 'Enregistrement...'
+                    : editingProduct
+                      ? 'Mettre à jour'
+                      : 'Ajouter à la vitrine'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Stock Movement Modal */}
+      {stockTarget && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#E6E4DE] rounded-xl max-w-md w-full">
+            <div className="px-6 py-4 border-b border-[#E6E4DE] flex items-center justify-between">
+              <h2 className="text-base font-semibold text-[#18181B]">
+                Mouvement de stock · {stockTarget.name}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setStockTarget(null)}
+                className="p-1 text-[#71717A] hover:text-[#18181B]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleStockModalSubmit} className="p-6 space-y-4">
+              <div className="text-xs text-[#52525B] flex justify-between">
+                <span>Stock actuel</span>
+                <span className="font-mono font-semibold text-[#18181B] tabular-nums">
+                  {stockTarget.stock} unités
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[#52525B]">
+                  Variation (+ entrée / - sortie)
+                </label>
+                <input
+                  type="number"
+                  required
+                  value={stockDelta}
+                  onChange={(e) => setStockDelta(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-[#52525B]">Motif</label>
+                <input
+                  type="text"
+                  required
+                  value={stockReason}
+                  onChange={(e) => setStockReason(e.target.value)}
+                  maxLength={120}
+                  className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                />
+              </div>
+
+              {Number(stockDelta) < 0 && (
+                <label className="flex items-center gap-2 text-xs text-[#18181B] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={recordCounterSale}
+                    onChange={(e) => setRecordCounterSale(e.target.checked)}
+                  />
+                  Comptabiliser comme vente comptoir dans les analytics
+                </label>
+              )}
+
+              <div className="pt-3 border-t border-[#E6E4DE] flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStockTarget(null)}
+                  className="px-4 py-2 text-xs font-medium border border-[#E6E4DE] rounded-lg"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionBusy === 'adjust-stock'}
+                  className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] disabled:opacity-50 cursor-pointer"
+                >
+                  Valider le mouvement
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

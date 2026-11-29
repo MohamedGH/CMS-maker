@@ -1,0 +1,178 @@
+{
+  "entities": {
+    "BoutiqueConfig": {
+      "title": "BoutiqueConfig",
+      "description": "Configuration publique et propriétaire de la boutique vitrine.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "tagline": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currency": { "type": "string", "enum": ["EUR"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "tagline", "city", "ownerUid", "currency", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Article exposé en boutique vitrine avec prix, coût unitaire et niveau de stock.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "sku": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "price": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "stock": { "type": "integer" },
+        "lowStockThreshold": { "type": "integer" },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "salesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "name", "sku", "category", "description",
+        "price", "costPrice", "stock", "lowStockThreshold",
+        "imageUrl", "active", "featured", "salesCount", "createdAt", "updatedAt"
+      ]
+    },
+    "ShopModule": {
+      "title": "ShopModule",
+      "description": "Module fonctionnel activable pour la vitrine ou l'espace propriétaire.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "minLength": 2, "maxLength": 60, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["vitrine", "ventes", "analytics", "logistique"] },
+        "description": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "enabled": { "type": "boolean" },
+        "promoCode": { "type": "string", "maxLength": 32 },
+        "promoDiscountPct": { "type": "integer" },
+        "pickupDelayHours": { "type": "integer" },
+        "defaultLowStockThreshold": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["key", "ownerUid", "name", "category", "description", "enabled", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Commande client passée via le module Commande en ligne.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "customerEmail": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "customerPhone": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "deliveryMode": { "type": "string", "enum": ["delivery", "click_collect"] },
+        "shippingAddress": { "type": "string", "maxLength": 250 },
+        "promoCodeApplied": { "type": "string", "maxLength": 32 },
+        "discountAmount": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "total": { "type": "number" },
+        "itemCount": { "type": "integer" },
+        "itemsSummary": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "items": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "shipped", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderNumber", "storeOwnerUid", "customerName", "customerEmail", "customerPhone",
+        "deliveryMode", "shippingAddress", "promoCodeApplied", "discountAmount",
+        "subtotal", "total", "itemCount", "itemsSummary", "items", "status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Journal d'audit des entrées et sorties de stock.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "delta": { "type": "integer" },
+        "previousStock": { "type": "integer" },
+        "newStock": { "type": "integer" },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "productId", "productName", "delta", "previousStock", "newStock", "reason", "createdAt"]
+    },
+    "SaleRecord": {
+      "title": "SaleRecord",
+      "description": "Enregistrement analytique détaillé par ligne de vente.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "quantity": { "type": "integer" },
+        "unitPrice": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "revenue": { "type": "number" },
+        "margin": { "type": "number" },
+        "channel": { "type": "string", "enum": ["online", "click_collect", "in_store"] },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "orderId", "productId", "productName", "category",
+        "quantity", "unitPrice", "unitCost", "revenue", "margin",
+        "channel", "dateKey", "createdAt"
+      ]
+    },
+    "ProductReview": {
+      "title": "ProductReview",
+      "description": "Avis client publié sur un article de la vitrine.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "authorName", "rating", "comment", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/boutiques/{boutiqueId}": {
+      "schema": { "$ref": "#/entities/BoutiqueConfig" },
+      "description": "Configuration publique et identifiant propriétaire de la boutique."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Catalogue des articles de la vitrine."
+    },
+    "/modules/{moduleId}": {
+      "schema": { "$ref": "#/entities/ShopModule" },
+      "description": "Modules fonctionnels activables par le propriétaire."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Commandes clients (PII isolée, lecture restreinte au propriétaire/admin)."
+    },
+    "/stock_movements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Historique des mouvements de stock."
+    },
+    "/sales_records/{recordId}": {
+      "schema": { "$ref": "#/entities/SaleRecord" },
+      "description": "Lignes de ventes détaillées pour les analytics."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProductReview" },
+      "description": "Avis clients sur les produits de la vitrine."
+    }
+  }
+}
