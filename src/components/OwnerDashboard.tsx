@@ -26,13 +26,15 @@ import {
   Product,
   SaleRecord,
   ShopModule,
+  ShopType,
   StockMovement,
 } from '../types';
 import {
   formatCurrency,
   sanitizeId,
   sanitizeText,
-  STUDIO_IMAGE_OPTIONS,
+  SHOP_TYPE_LIST,
+  SHOP_TYPE_PRESETS,
 } from '../data/seedData';
 import { ProductImage } from './ProductImage';
 import { AnalyticsView } from './AnalyticsView';
@@ -41,6 +43,7 @@ interface OwnerDashboardProps {
   user: User | null;
   authReady: boolean;
   isPersistedStore: boolean;
+  activeShopType: ShopType;
   boutique: BoutiqueConfig;
   products: Product[];
   modules: Record<ModuleKey, ShopModule>;
@@ -50,8 +53,8 @@ interface OwnerDashboardProps {
   salesRecords: SaleRecord[];
   onSignInGoogle: () => Promise<void>;
   onSignOut: () => Promise<void>;
-  onInitializeStore: () => Promise<void>;
-  onApplyBoucheriePreset: () => Promise<void>;
+  onInitializeStore: (shopType: ShopType) => Promise<void>;
+  onApplyShopTypePreset: (shopType: ShopType) => Promise<void>;
   onReturnToStorefront: () => void;
   onUpdateBoutique: (data: { name: string; tagline: string; city: string }) => Promise<void>;
   onSaveProduct: (
@@ -98,6 +101,7 @@ export function OwnerDashboard({
   user,
   authReady,
   isPersistedStore,
+  activeShopType,
   boutique,
   products,
   modules,
@@ -108,7 +112,7 @@ export function OwnerDashboard({
   onSignInGoogle,
   onSignOut,
   onInitializeStore,
-  onApplyBoucheriePreset,
+  onApplyShopTypePreset,
   onReturnToStorefront,
   onUpdateBoutique,
   onSaveProduct,
@@ -119,6 +123,7 @@ export function OwnerDashboard({
   onUpdateModuleConfig,
 }: OwnerDashboardProps) {
   const [section, setSection] = useState<OwnerSection>('overview');
+  const [initShopType, setInitShopType] = useState<ShopType>(activeShopType);
   const [productSearch, setProductSearch] = useState('');
   const [inventoryFilter, setInventoryFilter] = useState<'all' | 'low' | 'out'>('all');
   const [orderFilter, setOrderFilter] = useState<'all' | OrderStatus>('all');
@@ -136,7 +141,9 @@ export function OwnerDashboard({
   const [formCostPrice, setFormCostPrice] = useState('32');
   const [formStock, setFormStock] = useState('10');
   const [formThreshold, setFormThreshold] = useState('5');
-  const [formImageUrl, setFormImageUrl] = useState(STUDIO_IMAGE_OPTIONS[0].url);
+  const [formImageUrl, setFormImageUrl] = useState(
+    SHOP_TYPE_PRESETS[activeShopType].studioImages[0].url,
+  );
   const [formActive, setFormActive] = useState(true);
   const [formFeatured, setFormFeatured] = useState(false);
 
@@ -153,13 +160,19 @@ export function OwnerDashboard({
 
   // Module inline config state
   const [promoCodeDraft, setPromoCodeDraft] = useState(
-    modules.promotions?.promoCode || 'ATELIER15',
+    modules.promotions?.promoCode || SHOP_TYPE_PRESETS[activeShopType].promoCode,
   );
   const [promoPctDraft, setPromoPctDraft] = useState(
-    String(modules.promotions?.promoDiscountPct ?? 15),
+    String(
+      modules.promotions?.promoDiscountPct ??
+        SHOP_TYPE_PRESETS[activeShopType].promoDiscountPct,
+    ),
   );
   const [pickupHoursDraft, setPickupHoursDraft] = useState(
-    String(modules.click_collect?.pickupDelayHours ?? 2),
+    String(
+      modules.click_collect?.pickupDelayHours ??
+        SHOP_TYPE_PRESETS[activeShopType].pickupDelayHours,
+    ),
   );
 
   useEffect(() => {
@@ -169,26 +182,41 @@ export function OwnerDashboard({
   }, [boutique.name, boutique.tagline, boutique.city]);
 
   useEffect(() => {
-    setPromoCodeDraft(modules.promotions?.promoCode || 'BOUCHERIE10');
-    setPromoPctDraft(String(modules.promotions?.promoDiscountPct ?? 10));
-    setPickupHoursDraft(String(modules.click_collect?.pickupDelayHours ?? 1));
+    setPromoCodeDraft(
+      modules.promotions?.promoCode || SHOP_TYPE_PRESETS[activeShopType].promoCode,
+    );
+    setPromoPctDraft(
+      String(
+        modules.promotions?.promoDiscountPct ??
+          SHOP_TYPE_PRESETS[activeShopType].promoDiscountPct,
+      ),
+    );
+    setPickupHoursDraft(
+      String(
+        modules.click_collect?.pickupDelayHours ??
+          SHOP_TYPE_PRESETS[activeShopType].pickupDelayHours,
+      ),
+    );
   }, [
+    activeShopType,
     modules.promotions?.promoCode,
     modules.promotions?.promoDiscountPct,
     modules.click_collect?.pickupDelayHours,
   ]);
 
   const openNewProductModal = () => {
+    const preset = SHOP_TYPE_PRESETS[activeShopType];
+    const firstProd = preset.products[0];
     setEditingProduct(null);
     setFormName('');
-    setFormSku(`BV-${Math.floor(100 + Math.random() * 899)}`);
-    setFormCategory('Bœuf maturé');
+    setFormSku(`${firstProd.sku.split('-')[0]}-${Math.floor(100 + Math.random() * 899)}`);
+    setFormCategory(firstProd.category);
     setFormDescription('');
-    setFormPrice('32');
-    setFormCostPrice('15');
+    setFormPrice(String(firstProd.price));
+    setFormCostPrice(String(firstProd.costPrice));
     setFormStock('12');
     setFormThreshold(String(modules.low_stock_alerts?.defaultLowStockThreshold ?? 5));
-    setFormImageUrl(STUDIO_IMAGE_OPTIONS[0].url);
+    setFormImageUrl(preset.studioImages[0].url);
     setFormActive(true);
     setFormFeatured(false);
     setIsProductModalOpen(true);
@@ -362,19 +390,36 @@ export function OwnerDashboard({
   if (!isPersistedStore) {
     return (
       <div className="min-h-screen bg-[#F7F7F5] flex items-center justify-center p-6">
-        <div className="bg-white border border-[#E6E4DE] rounded-xl p-8 lg:p-10 max-w-lg w-full space-y-6">
+        <div className="bg-white border border-[#E6E4DE] rounded-xl p-8 lg:p-10 max-w-2xl w-full space-y-6">
           <div className="space-y-2">
             <p className="text-xs text-[#71717A]">
               Connecté en tant que {user.email}
             </p>
             <h1 className="font-serif text-3xl font-semibold text-[#18181B]">
-              Initialiser votre boutique vitrine
+              Choisissez votre type de boutique
             </h1>
             <p className="text-sm text-[#52525B] leading-relaxed">
-              Votre base Firestore est prête. Déployez le catalogue initial, les 7
-              modules configurables et l’historique de démonstration pour commencer
-              immédiatement.
+              Sélectionnez le métier de départ pour déployer son catalogue d’articles,
+              ses niveaux de stock, ses modules et ses analytics en base Firestore.
             </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {SHOP_TYPE_LIST.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => setInitShopType(preset.id)}
+                className={`p-4 rounded-xl border text-left transition-colors cursor-pointer ${
+                  initShopType === preset.id
+                    ? 'border-[#1B4332] bg-[#1B4332]/5'
+                    : 'border-[#E6E4DE] hover:bg-[#FAF9F6]'
+                }`}
+              >
+                <p className="text-sm font-semibold text-[#18181B]">{preset.label}</p>
+                <p className="text-xs text-[#52525B] mt-1">{preset.sectorSummary}</p>
+              </button>
+            ))}
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3">
@@ -384,7 +429,7 @@ export function OwnerDashboard({
               onClick={async () => {
                 setActionBusy('init');
                 try {
-                  await onInitializeStore();
+                  await onInitializeStore(initShopType);
                 } finally {
                   setActionBusy(null);
                 }
@@ -393,7 +438,7 @@ export function OwnerDashboard({
             >
               {actionBusy === 'init'
                 ? 'Initialisation en cours...'
-                : 'Initialiser la boutique & modules'}
+                : `Initialiser (${SHOP_TYPE_PRESETS[initShopType].shortLabel})`}
             </button>
             <button
               type="button"
@@ -1153,37 +1198,91 @@ export function OwnerDashboard({
           {/* SECTION 6: MODULES & BOUTIQUE CONFIG */}
           {section === 'modules' && (
             <div className="space-y-8">
+              {/* Shop Type Presets Grid */}
+              <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#18181B]">
+                    Modèles de boutique par métier
+                  </h2>
+                  <p className="text-xs text-[#71717A]">
+                    Basculez instantanément vers un autre type de boutique avec son
+                    catalogue d’articles, ses visuels, ses stocks et ses analytics.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {SHOP_TYPE_LIST.map((preset) => {
+                    const isCurrent = activeShopType === preset.id;
+                    const busyKey = `preset-${preset.id}`;
+                    return (
+                      <div
+                        key={preset.id}
+                        className={`border rounded-xl p-4 flex flex-col justify-between gap-4 ${
+                          isCurrent
+                            ? 'border-[#1B4332] bg-[#FAF9F6]'
+                            : 'border-[#E6E4DE] bg-white'
+                        }`}
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-mono text-[#71717A]">
+                              {preset.products.length} articles
+                            </span>
+                            {isCurrent && (
+                              <span className="font-semibold text-[#1B4332]">
+                                Modèle actif
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-sm font-semibold text-[#18181B]">
+                            {preset.label}
+                          </h3>
+                          <p className="text-xs text-[#52525B] leading-relaxed">
+                            {preset.sectorSummary}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={actionBusy !== null}
+                          onClick={async () => {
+                            setActionBusy(busyKey);
+                            try {
+                              await onApplyShopTypePreset(preset.id);
+                              setFeedbackMsg(
+                                `Modèle « ${preset.label} » appliqué avec ses ${preset.products.length} articles.`,
+                              );
+                            } finally {
+                              setActionBusy(null);
+                            }
+                          }}
+                          className={`w-full py-2 px-3 text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
+                            isCurrent
+                              ? 'bg-white border border-[#E6E4DE] text-[#18181B] hover:bg-[#F1F0EC]'
+                              : 'bg-[#1B4332] text-white hover:bg-[#143326]'
+                          }`}
+                        >
+                          {actionBusy === busyKey
+                            ? 'Chargement...'
+                            : isCurrent
+                              ? 'Réinitialiser ce modèle'
+                              : `Charger ${preset.shortLabel}`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Boutique Identity Settings */}
               <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-semibold text-[#18181B]">
-                      Identité de la boutique vitrine
-                    </h2>
-                    <p className="text-xs text-[#71717A]">
-                      Ces informations s’affichent en temps réel sur votre vitrine publique.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={actionBusy === 'preset-boucherie'}
-                    onClick={async () => {
-                      setActionBusy('preset-boucherie');
-                      try {
-                        await onApplyBoucheriePreset();
-                        setFeedbackMsg(
-                          'Modèle Boucherie Valmont appliqué (catalogue, stocks, modules et ventes).',
-                        );
-                      } finally {
-                        setActionBusy(null);
-                      }
-                    }}
-                    className="px-3.5 py-2 text-xs font-semibold border border-[#1B4332] text-[#1B4332] rounded-lg hover:bg-[#1B4332]/5 disabled:opacity-50 whitespace-nowrap cursor-pointer w-fit"
-                  >
-                    {actionBusy === 'preset-boucherie'
-                      ? 'Application...'
-                      : 'Charger l’exemple Boucherie'}
-                  </button>
+                <div>
+                  <h2 className="text-sm font-semibold text-[#18181B]">
+                    Identité de la boutique vitrine
+                  </h2>
+                  <p className="text-xs text-[#71717A]">
+                    Ces informations s’affichent en temps réel sur votre vitrine publique.
+                  </p>
                 </div>
                 <form
                   onSubmit={async (e) => {
@@ -1490,7 +1589,7 @@ export function OwnerDashboard({
                   Visuel studio ou URL image
                 </label>
                 <div className="flex flex-wrap gap-2">
-                  {STUDIO_IMAGE_OPTIONS.map((opt) => (
+                  {SHOP_TYPE_PRESETS[activeShopType].studioImages.map((opt) => (
                     <button
                       key={opt.url}
                       type="button"

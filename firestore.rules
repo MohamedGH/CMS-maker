@@ -45,12 +45,13 @@ service cloud.firestore {
 
     function isValidBoutique(data) {
       return data.keys().hasAll(['name', 'tagline', 'city', 'ownerUid', 'currency', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'tagline', 'city', 'ownerUid', 'currency', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'tagline', 'city', 'ownerUid', 'currency', 'shopType', 'updatedAt'])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
         && data.tagline is string && data.tagline.size() >= 2 && data.tagline.size() <= 160
         && data.city is string && data.city.size() >= 2 && data.city.size() <= 60
         && isValidId(data.ownerUid)
         && data.currency == 'EUR'
+        && (!('shopType' in data) || data.shopType in ['boucherie', 'boulangerie', 'deco', 'fleuriste', 'epicerie'])
         && data.updatedAt is timestamp;
     }
 
@@ -200,7 +201,7 @@ service cloud.firestore {
         && isValidBoutique(incoming())
         && incoming().ownerUid == existing().ownerUid
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'city', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'city', 'shopType', 'updatedAt']);
       allow delete: if false;
     }
 

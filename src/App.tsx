@@ -35,17 +35,18 @@ import {
   ProductReview,
   SaleRecord,
   ShopModule,
+  ShopType,
   StockMovement,
 } from './types';
 import {
-  applyBoucheriePresetToExistingStore,
+  applyShopTypePresetToExistingStore,
+  DEFAULT_SHOP_TYPE,
   getModuleMap,
-  PREVIEW_BOUTIQUE,
   PREVIEW_MODULES,
-  PREVIEW_PRODUCTS,
   sanitizeId,
   sanitizeText,
   seedInitialWorkspaceData,
+  SHOP_TYPE_PRESETS,
 } from './data/seedData';
 import { StorefrontView } from './components/StorefrontView';
 import { OwnerDashboard } from './components/OwnerDashboard';
@@ -57,6 +58,7 @@ function makeDocId(prefix: string): string {
 
 export default function App() {
   const [view, setView] = useState<'storefront' | 'owner'>('storefront');
+  const [previewShopType, setPreviewShopType] = useState<ShopType>(DEFAULT_SHOP_TYPE);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
@@ -64,16 +66,7 @@ export default function App() {
   const [productsDoc, setProductsDoc] = useState<Product[]>([]);
   const [modulesDoc, setModulesDoc] = useState<ShopModule[]>([]);
   const [reviewsDoc, setReviewsDoc] = useState<ProductReview[]>([]);
-  const [localPreviewReviews, setLocalPreviewReviews] = useState<ProductReview[]>([
-    {
-      id: 'rev_preview_1',
-      productId: 'bch_cote_boeuf',
-      authorName: 'Camille Laurent',
-      rating: 5,
-      comment:
-        'Côte de bœuf maturée exceptionnelle, persillage généreux et tendreté remarquable.',
-    },
-  ]);
+  const [localPreviewReviews, setLocalPreviewReviews] = useState<ProductReview[]>([]);
 
   const [ordersDoc, setOrdersDoc] = useState<Order[]>([]);
   const [stockMovementsDoc, setStockMovementsDoc] = useState<StockMovement[]>([]);
@@ -222,18 +215,39 @@ export default function App() {
     };
   }, [authReady, user, isPersistedStore, isAdminEmail]);
 
-  const activeBoutique = boutiqueDoc || PREVIEW_BOUTIQUE;
-  const activeProducts = isPersistedStore ? productsDoc : PREVIEW_PRODUCTS;
+  const activeShopType: ShopType =
+    isPersistedStore && boutiqueDoc?.shopType
+      ? boutiqueDoc.shopType
+      : previewShopType;
+  const activePreset = SHOP_TYPE_PRESETS[activeShopType];
+
+  const activeBoutique: BoutiqueConfig = boutiqueDoc || {
+    ...activePreset.boutique,
+    ownerUid: 'preview-owner',
+  };
+  const activeProducts = isPersistedStore ? productsDoc : activePreset.products;
   const activeModuleList = isPersistedStore
     ? modulesDoc.length > 0
       ? modulesDoc
       : PREVIEW_MODULES
-    : PREVIEW_MODULES;
+    : PREVIEW_MODULES.map((m) =>
+        m.key === 'promotions'
+          ? {
+              ...m,
+              promoCode: activePreset.promoCode,
+              promoDiscountPct: activePreset.promoDiscountPct,
+            }
+          : m.key === 'click_collect'
+            ? { ...m, pickupDelayHours: activePreset.pickupDelayHours }
+            : m,
+      );
   const moduleMap = useMemo(
     () => getModuleMap(activeModuleList),
     [activeModuleList],
   );
-  const activeReviews = isPersistedStore ? reviewsDoc : localPreviewReviews;
+  const activeReviews = isPersistedStore
+    ? reviewsDoc
+    : [activePreset.previewReview, ...localPreviewReviews];
 
   const handleSignInGoogle = async () => {
     await signInWithPopup(auth, googleProvider);
@@ -243,16 +257,17 @@ export default function App() {
     await signOut(auth);
   };
 
-  const handleInitializeStore = async () => {
+  const handleInitializeStore = async (shopType: ShopType) => {
     if (!user) return;
-    await seedInitialWorkspaceData(user.uid);
+    await seedInitialWorkspaceData(user.uid, shopType);
   };
 
-  const handleApplyBoucheriePreset = async () => {
+  const handleApplyShopTypePreset = async (shopType: ShopType) => {
     if (!user) return;
     const ownerUid = boutiqueDoc?.ownerUid || user.uid;
-    await applyBoucheriePresetToExistingStore({
+    await applyShopTypePresetToExistingStore({
       ownerUid,
+      shopType,
       existingProducts: productsDoc,
       existingSales: salesRecordsDoc,
       existingMovements: stockMovementsDoc,
@@ -640,6 +655,7 @@ export default function App() {
         user={user}
         authReady={authReady}
         isPersistedStore={isPersistedStore}
+        activeShopType={activeShopType}
         boutique={activeBoutique}
         products={activeProducts}
         modules={moduleMap}
@@ -650,7 +666,7 @@ export default function App() {
         onSignInGoogle={handleSignInGoogle}
         onSignOut={handleSignOut}
         onInitializeStore={handleInitializeStore}
-        onApplyBoucheriePreset={handleApplyBoucheriePreset}
+        onApplyShopTypePreset={handleApplyShopTypePreset}
         onReturnToStorefront={() => setView('storefront')}
         onUpdateBoutique={handleUpdateBoutique}
         onSaveProduct={handleSaveProduct}
@@ -666,10 +682,12 @@ export default function App() {
   return (
     <StorefrontView
       boutique={activeBoutique}
+      shopType={activeShopType}
       products={activeProducts}
       modules={moduleMap}
       reviews={activeReviews}
       isPersistedStore={isPersistedStore}
+      onSelectPreviewShopType={setPreviewShopType}
       onOpenOwnerPortal={() => setView('owner')}
       onPlaceOrder={handlePlaceOrder}
       onSubmitReview={handleSubmitReview}

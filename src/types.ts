@@ -23,6 +23,13 @@ export type OwnerSection =
   | 'analytics'
   | 'modules';
 
+export type ShopType =
+  | 'boucherie'
+  | 'boulangerie'
+  | 'deco'
+  | 'fleuriste'
+  | 'epicerie';
+
 export interface BoutiqueConfig {
   id: string;
   name: string;
@@ -30,6 +37,7 @@ export interface BoutiqueConfig {
   city: string;
   ownerUid: string;
   currency: 'EUR';
+  shopType?: ShopType;
   updatedAt?: unknown;
 }
 

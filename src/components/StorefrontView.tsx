@@ -21,16 +21,24 @@ import {
   Product,
   ProductReview,
   ShopModule,
+  ShopType,
 } from '../types';
-import { formatCurrency, HERO_IMAGE_URL, sanitizeText } from '../data/seedData';
+import {
+  formatCurrency,
+  sanitizeText,
+  SHOP_TYPE_LIST,
+  SHOP_TYPE_PRESETS,
+} from '../data/seedData';
 import { ProductImage } from './ProductImage';
 
 interface StorefrontViewProps {
   boutique: BoutiqueConfig;
+  shopType: ShopType;
   products: Product[];
   modules: Record<ModuleKey, ShopModule>;
   reviews: ProductReview[];
   isPersistedStore: boolean;
+  onSelectPreviewShopType?: (shopType: ShopType) => void;
   onOpenOwnerPortal: () => void;
   onPlaceOrder: (payload: {
     customerName: string;
@@ -54,14 +62,17 @@ interface StorefrontViewProps {
 
 export function StorefrontView({
   boutique,
+  shopType,
   products,
   modules,
   reviews,
   isPersistedStore,
+  onSelectPreviewShopType,
   onOpenOwnerPortal,
   onPlaceOrder,
   onSubmitReview,
 }: StorefrontViewProps) {
+  const preset = SHOP_TYPE_PRESETS[shopType];
   const [selectedCategory, setSelectedCategory] = useState<string>('Tous');
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -378,15 +389,46 @@ export function StorefrontView({
 
       <main id="top" className="flex-1">
         {/* Hero Section */}
-        <section className="max-w-[1280px] mx-auto px-6 py-12 lg:py-16">
+        <section className="max-w-[1280px] mx-auto px-6 py-10 lg:py-14 space-y-6">
+          {!isPersistedStore && onSelectPreviewShopType && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E6E4DE]">
+              <span className="text-xs text-[#71717A]">
+                Explorer les modèles de boutique par métier :
+              </span>
+              <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto">
+                {SHOP_TYPE_LIST.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectPreviewShopType(item.id);
+                      setSelectedCategory('Tous');
+                      setSearchQuery('');
+                      setCart([]);
+                      setAppliedPromo(null);
+                      setConfirmedOrder(null);
+                    }}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      shopType === item.id
+                        ? 'bg-white text-[#18181B] shadow-sm'
+                        : 'text-[#52525B] hover:text-[#18181B]'
+                    }`}
+                  >
+                    {item.shortLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
             <div className="lg:col-span-5 flex flex-col justify-between bg-white border border-[#E6E4DE] rounded-xl p-8 lg:p-10">
               <div className="space-y-5">
                 <p className="text-xs font-medium text-[#71717A]">
-                  {boutique.city} · Boutique Vitrine
+                  {boutique.city} · {preset.label}
                 </p>
                 <h1 className="font-serif text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[#18181B] text-balance">
-                  L’exigence du terroir et de la maturation.
+                  {preset.heroHeadline}
                 </h1>
                 <p className="text-[15px] leading-relaxed text-[#52525B] max-w-[46ch]">
                   {boutique.tagline}
@@ -413,7 +455,7 @@ export function StorefrontView({
 
             <div className="lg:col-span-7 min-h-[320px] lg:min-h-[440px] rounded-xl overflow-hidden border border-[#E6E4DE] bg-[#F1F0EC]">
               <ProductImage
-                src={HERO_IMAGE_URL}
+                src={preset.heroImageUrl}
                 alt={`Vitrine de ${boutique.name}`}
                 className="w-full h-full object-cover"
               />
@@ -750,7 +792,7 @@ export function StorefrontView({
                     <div className="p-3 bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg text-xs text-[#52525B] flex items-center gap-2">
                       <MapPin className="w-4 h-4 text-[#1B4332] shrink-0" />
                       <span>
-                        Pièce exposée en vitrine — disponible au comptoir ({boutique.city}).
+                        Pièce exposée en vitrine — disponible {preset.pickupPlaceText} ({boutique.city}).
                       </span>
                     </div>
                   )}

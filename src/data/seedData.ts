@@ -11,60 +11,832 @@ import {
   BoutiqueConfig,
   ModuleKey,
   Product,
+  ProductReview,
   SaleRecord,
   ShopModule,
+  ShopType,
   StockMovement,
 } from '../types';
 
-export const HERO_IMAGE_URL =
-  '/src/assets/images/hero_boucherie_atelier_1795944254934.jpg';
+export interface StudioImageOption {
+  label: string;
+  url: string;
+  category: string;
+}
 
-export const STUDIO_IMAGE_OPTIONS = [
-  {
-    label: 'Côte de Bœuf maturée',
-    url: '/src/assets/images/product_cote_boeuf_1795944255819.jpg',
-    category: 'Bœuf maturé',
+export interface ShopTypePreset {
+  id: ShopType;
+  label: string;
+  shortLabel: string;
+  sectorSummary: string;
+  boutique: Omit<BoutiqueConfig, 'ownerUid' | 'updatedAt'>;
+  heroImageUrl: string;
+  heroHeadline: string;
+  pickupPlaceText: string;
+  promoCode: string;
+  promoDiscountPct: number;
+  pickupDelayHours: number;
+  studioImages: StudioImageOption[];
+  products: Product[];
+  previewReview: ProductReview;
+  movementReasons: [string, string, string, string];
+}
+
+export const SHOP_TYPE_PRESETS: Record<ShopType, ShopTypePreset> = {
+  boucherie: {
+    id: 'boucherie',
+    label: 'Boucherie & Charcuterie',
+    shortLabel: 'Boucherie',
+    sectorSummary: 'Viandes maturées, volailles fermières et charcuterie maison.',
+    boutique: {
+      id: 'main',
+      name: 'Boucherie Valmont',
+      tagline:
+        'Viandes maturées sur l’os en cave, volailles fermières Label Rouge et charcuterie artisanale préparées chaque matin.',
+      city: 'Lyon · Halles & Rue Mercière',
+      currency: 'EUR',
+      shopType: 'boucherie',
+    },
+    heroImageUrl: '/src/assets/images/hero_boucherie_atelier_1795944254934.jpg',
+    heroHeadline: 'L’exigence du terroir et de la maturation.',
+    pickupPlaceText: 'au comptoir de la boucherie',
+    promoCode: 'BOUCHERIE10',
+    promoDiscountPct: 10,
+    pickupDelayHours: 1,
+    studioImages: [
+      {
+        label: 'Côte de Bœuf maturée',
+        url: '/src/assets/images/product_cote_boeuf_1795944255819.jpg',
+        category: 'Bœuf maturé',
+      },
+      {
+        label: 'Magret de Canard',
+        url: '/src/assets/images/product_magret_canard_1795944255785.jpg',
+        category: 'Volaille fermière',
+      },
+      {
+        label: 'Terrine & Charcuterie',
+        url: '/src/assets/images/product_terrine_charcuterie_1795944255994.jpg',
+        category: 'Charcuterie maison',
+      },
+    ],
+    products: [
+      {
+        id: 'bch_cote_boeuf',
+        ownerUid: 'preview-owner',
+        name: 'Côte de Bœuf Maturée 45 Jours (1,2 kg)',
+        sku: 'BV-BOV-001',
+        category: 'Bœuf maturé',
+        description:
+          'Pièce persillée issue d’élevages de plein air du Charolais, affinée 45 jours en cave de maturation pour une tendreté exceptionnelle.',
+        price: 68,
+        costPrice: 34,
+        stock: 9,
+        lowStockThreshold: 4,
+        imageUrl: '/src/assets/images/product_cote_boeuf_1795944255819.jpg',
+        active: true,
+        featured: true,
+        salesCount: 42,
+      },
+      {
+        id: 'bch_magret_fermier',
+        ownerUid: 'preview-owner',
+        name: 'Magrets de Canard Fermiers (Lot de 2)',
+        sku: 'BV-VOL-004',
+        category: 'Volaille fermière',
+        description:
+          'Canards élevés en liberté dans le Sud-Ouest, peau quadrillée prête à saisir à la poêle ou à la plancha.',
+        price: 29,
+        costPrice: 13,
+        stock: 4,
+        lowStockThreshold: 6,
+        imageUrl: '/src/assets/images/product_magret_canard_1795944255785.jpg',
+        active: true,
+        featured: true,
+        salesCount: 64,
+      },
+      {
+        id: 'bch_terrine_charcuterie',
+        ownerUid: 'preview-owner',
+        name: 'Terrine Maison & Saucisson d’Auvergne',
+        sku: 'BV-CHA-011',
+        category: 'Charcuterie maison',
+        description:
+          'Terrine de campagne aux pistaches et herbes fraîches accompagnée d’un saucisson pur porc affiné en montagne.',
+        price: 24,
+        costPrice: 9,
+        stock: 22,
+        lowStockThreshold: 8,
+        imageUrl: '/src/assets/images/product_terrine_charcuterie_1795944255994.jpg',
+        active: true,
+        featured: true,
+        salesCount: 89,
+      },
+      {
+        id: 'bch_entrecote_aubrac',
+        ownerUid: 'preview-owner',
+        name: 'Entrecôte Persillée d’Aubrac (350 g)',
+        sku: 'BV-BOV-003',
+        category: 'Bœuf maturé',
+        description:
+          'Découpe épaisse au couteau dans le train de côtes, goût franc et beurre noisette naturel à la cuisson.',
+        price: 26,
+        costPrice: 12,
+        stock: 16,
+        lowStockThreshold: 5,
+        imageUrl: '/src/assets/images/product_cote_boeuf_1795944255819.jpg',
+        active: true,
+        featured: false,
+        salesCount: 53,
+      },
+      {
+        id: 'bch_supreme_volaille',
+        ownerUid: 'preview-owner',
+        name: 'Suprêmes de Volaille Fermière aux Herbes',
+        sku: 'BV-VOL-009',
+        category: 'Volaille fermière',
+        description:
+          'Blancs avec manchon levés sur carcasse, marinés légèrement au romarin et fleur de sel.',
+        price: 21,
+        costPrice: 9,
+        stock: 0,
+        lowStockThreshold: 4,
+        imageUrl: '/src/assets/images/product_magret_canard_1795944255785.jpg',
+        active: true,
+        featured: false,
+        salesCount: 31,
+      },
+      {
+        id: 'bch_plateau_aperitif',
+        ownerUid: 'preview-owner',
+        name: 'Plateau Dégustation Charcuteries Fines (600 g)',
+        sku: 'BV-CHA-018',
+        category: 'Charcuterie maison',
+        description:
+          'Assortiment tranché minute : jambon sec 18 mois, saucisson artisanal, terrine forestière et condiments.',
+        price: 38,
+        costPrice: 15,
+        stock: 5,
+        lowStockThreshold: 6,
+        imageUrl: '/src/assets/images/product_terrine_charcuterie_1795944255994.jpg',
+        active: true,
+        featured: false,
+        salesCount: 47,
+      },
+    ],
+    previewReview: {
+      id: 'rev_bch_1',
+      productId: 'bch_cote_boeuf',
+      authorName: 'Camille Laurent',
+      rating: 5,
+      comment:
+        'Côte de bœuf maturée exceptionnelle, persillage généreux et tendreté remarquable.',
+    },
+    movementReasons: [
+      'Sortie cave de maturation 45j',
+      'Click & Collect #CMD-4812',
+      'Commandes en ligne du week-end',
+      'Fabrication charcuterie du matin',
+    ],
   },
-  {
-    label: 'Magret de Canard',
-    url: '/src/assets/images/product_magret_canard_1795944255785.jpg',
-    category: 'Volaille fermière',
+
+  boulangerie: {
+    id: 'boulangerie',
+    label: 'Boulangerie & Pâtisserie',
+    shortLabel: 'Boulangerie',
+    sectorSummary: 'Pains au levain naturel, viennoiseries AOP et pâtisserie fine.',
+    boutique: {
+      id: 'main',
+      name: 'Maison Dubois Levain',
+      tagline:
+        'Farines moulues sur pierre, fermentation lente au levain liquide et beurre Charentes-Poitou AOP travaillé chaque nuit.',
+      city: 'Paris · 11e Arrondissement',
+      currency: 'EUR',
+      shopType: 'boulangerie',
+    },
+    heroImageUrl: '/src/assets/images/hero_boulangerie_1795945060484.jpg',
+    heroHeadline: 'Fermentation lente et fournil de quartier.',
+    pickupPlaceText: 'au fournil',
+    promoCode: 'FOURNIL10',
+    promoDiscountPct: 10,
+    pickupDelayHours: 1,
+    studioImages: [
+      {
+        label: 'Pain au levain & croissants',
+        url: '/src/assets/images/product_pain_levain_1795945059916.jpg',
+        category: 'Pains au levain',
+      },
+      {
+        label: 'Comptoir viennoiseries',
+        url: '/src/assets/images/hero_boulangerie_1795945060484.jpg',
+        category: 'Viennoiserie',
+      },
+    ],
+    products: [
+      {
+        id: 'blg_tourte_levain',
+        ownerUid: 'preview-owner',
+        name: 'Tourte de Campagne au Levain (900 g)',
+        sku: 'MD-PAI-001',
+        category: 'Pains au levain',
+        description:
+          'Fermentation 24 heures sur levain sauvage, farine T80 biologique et croûte épaisse caramélisée sur sole de pierre.',
+        price: 7.5,
+        costPrice: 2.1,
+        stock: 24,
+        lowStockThreshold: 8,
+        imageUrl: '/src/assets/images/product_pain_levain_1795945059916.jpg',
+        active: true,
+        featured: true,
+        salesCount: 145,
+      },
+      {
+        id: 'blg_coffret_croissants',
+        ownerUid: 'preview-owner',
+        name: 'Coffret 6 Croissants Beurre AOP',
+        sku: 'MD-VIE-004',
+        category: 'Viennoiserie',
+        description:
+          'Feuilletage croustillant doré au four chaque matin, pur beurre de baratte AOP Charentes-Poitou.',
+        price: 13.5,
+        costPrice: 4.2,
+        stock: 6,
+        lowStockThreshold: 8,
+        imageUrl: '/src/assets/images/product_pain_levain_1795945059916.jpg',
+        active: true,
+        featured: true,
+        salesCount: 98,
+      },
+      {
+        id: 'blg_brioche_feuilletee',
+        ownerUid: 'preview-owner',
+        name: 'Brioche Feuilletée Fleur de Sel',
+        sku: 'MD-VIE-009',
+        category: 'Viennoiserie',
+        description:
+          'Pâte briochée tourée comme un croissant, cœur fondant caramélisé au sucre cassonade.',
+        price: 16,
+        costPrice: 4.8,
+        stock: 11,
+        lowStockThreshold: 5,
+        imageUrl: '/src/assets/images/hero_boulangerie_1795945060484.jpg',
+        active: true,
+        featured: true,
+        salesCount: 62,
+      },
+      {
+        id: 'blg_pain_seigle',
+        ownerUid: 'preview-owner',
+        name: 'Pavé de Seigle & Graines Torréfiées',
+        sku: 'MD-PAI-007',
+        category: 'Pains au levain',
+        description:
+          'Seigle noir de montagne, lin brun, tournesol et sésame toasté, conservation optimale 5 jours.',
+        price: 6.8,
+        costPrice: 1.9,
+        stock: 15,
+        lowStockThreshold: 6,
+        imageUrl: '/src/assets/images/product_pain_levain_1795945059916.jpg',
+        active: true,
+        featured: false,
+        salesCount: 74,
+      },
+      {
+        id: 'blg_box_brunch',
+        ownerUid: 'preview-owner',
+        name: 'Assortiment Brunch du Dimanche (4 pers.)',
+        sku: 'MD-COF-012',
+        category: 'Coffrets matin',
+        description:
+          '1 tourte au levain, 4 croissants, 4 pains au chocolat, confiture de framboise maison et beurre demi-sel.',
+        price: 34,
+        costPrice: 11.5,
+        stock: 3,
+        lowStockThreshold: 5,
+        imageUrl: '/src/assets/images/product_pain_levain_1795945059916.jpg',
+        active: true,
+        featured: false,
+        salesCount: 41,
+      },
+      {
+        id: 'blg_tarte_bourdaloue',
+        ownerUid: 'preview-owner',
+        name: 'Tarte Amandine aux Poires (6 parts)',
+        sku: 'MD-PAT-015',
+        category: 'Pâtisserie',
+        description:
+          'Pâte sucrée aux amandes de Valence, crème frangipane légère et poires pochées à la vanille Bourbon.',
+        price: 28,
+        costPrice: 9.5,
+        stock: 0,
+        lowStockThreshold: 3,
+        imageUrl: '/src/assets/images/hero_boulangerie_1795945060484.jpg',
+        active: true,
+        featured: false,
+        salesCount: 29,
+      },
+    ],
+    previewReview: {
+      id: 'rev_blg_1',
+      productId: 'blg_tourte_levain',
+      authorName: 'Julien Mercier',
+      rating: 5,
+      comment:
+        'Mie alvéolée parfumée et croûte bien dorée qui reste croustillante plusieurs jours.',
+    },
+    movementReasons: [
+      'Fournée matinale 06h00',
+      'Retrait Click & Collect matin',
+      'Vente comptoir week-end',
+      'Préparation coffrets brunch',
+    ],
   },
-  {
-    label: 'Terrine & Charcuterie',
-    url: '/src/assets/images/product_terrine_charcuterie_1795944255994.jpg',
-    category: 'Charcuterie maison',
+
+  deco: {
+    id: 'deco',
+    label: 'Déco & Artisanat',
+    shortLabel: 'Déco & Design',
+    sectorSummary: 'Céramiques tournées main, luminaires laiton et parfums d’intérieur.',
+    boutique: {
+      id: 'main',
+      name: 'Maison Valmont Atelier',
+      tagline:
+        'Objets façonnés en petites séries : céramique de grès, luminaires en laiton brossé et parfums botaniques.',
+      city: 'Lyon · Quartier Ainay',
+      currency: 'EUR',
+      shopType: 'deco',
+    },
+    heroImageUrl: '/src/assets/images/hero_boutique_atelier_1795774275381.jpg',
+    heroHeadline: 'Pièces durables pour intérieurs singuliers.',
+    pickupPlaceText: 'à l’atelier',
+    promoCode: 'ATELIER15',
+    promoDiscountPct: 15,
+    pickupDelayHours: 2,
+    studioImages: [
+      {
+        label: 'Vase grès ivoire',
+        url: '/src/assets/images/product_ceramic_vase_1795774275390.jpg',
+        category: 'Céramique',
+      },
+      {
+        label: 'Lampe laiton & opaline',
+        url: '/src/assets/images/product_brass_lamp_1795774275658.jpg',
+        category: 'Luminaire',
+      },
+      {
+        label: 'Bougie ambrée santal',
+        url: '/src/assets/images/product_amber_candle_1795774277123.jpg',
+        category: 'Parfum d’intérieur',
+      },
+    ],
+    products: [
+      {
+        id: 'dec_vase_albe',
+        ownerUid: 'preview-owner',
+        name: 'Vase Amphore Albâtre',
+        sku: 'MV-CER-014',
+        category: 'Céramique',
+        description:
+          'Tourné à la main en grès chamotté ivoire, cuit à haute température pour une texture minérale mate et étanche.',
+        price: 128,
+        costPrice: 48,
+        stock: 14,
+        lowStockThreshold: 5,
+        imageUrl: '/src/assets/images/product_ceramic_vase_1795774275390.jpg',
+        active: true,
+        featured: true,
+        salesCount: 38,
+      },
+      {
+        id: 'dec_lampe_solstice',
+        ownerUid: 'preview-owner',
+        name: 'Lampe de Table Solstice',
+        sku: 'MV-LUM-008',
+        category: 'Luminaire',
+        description:
+          'Pied en laiton massif brossé à la main associé à une coupole en verre opalin soufflé diffusant une lumière chaude.',
+        price: 295,
+        costPrice: 125,
+        stock: 3,
+        lowStockThreshold: 5,
+        imageUrl: '/src/assets/images/product_brass_lamp_1795774275658.jpg',
+        active: true,
+        featured: true,
+        salesCount: 24,
+      },
+      {
+        id: 'dec_bougie_santal',
+        ownerUid: 'preview-owner',
+        name: 'Bougie Santal & Ambre Fumé',
+        sku: 'MV-PAR-021',
+        category: 'Parfum d’intérieur',
+        description:
+          'Cire végétale de colza et d’abeille coulée en atelier dans un pot apothicaire ambré, mèche de bois crépitante.',
+        price: 46,
+        costPrice: 14,
+        stock: 27,
+        lowStockThreshold: 8,
+        imageUrl: '/src/assets/images/product_amber_candle_1795774277123.jpg',
+        active: true,
+        featured: true,
+        salesCount: 72,
+      },
+      {
+        id: 'dec_pichet_argile',
+        ownerUid: 'preview-owner',
+        name: 'Pichet Sculptural Argile',
+        sku: 'MV-CER-019',
+        category: 'Céramique',
+        description:
+          'Pièce utilitaire aux lignes architecturales épurées, finition émail satiné intérieur pour le service de table.',
+        price: 84,
+        costPrice: 31,
+        stock: 9,
+        lowStockThreshold: 4,
+        imageUrl: '/src/assets/images/product_ceramic_vase_1795774275390.jpg',
+        active: true,
+        featured: false,
+        salesCount: 19,
+      },
+      {
+        id: 'dec_applique_laiton',
+        ownerUid: 'preview-owner',
+        name: 'Liseuse Murale Brossée',
+        sku: 'MV-LUM-012',
+        category: 'Luminaire',
+        description:
+          'Bras articulé en laiton brut patiné, variateur rotatif intégré pour chevets ou bibliothèques.',
+        price: 240,
+        costPrice: 98,
+        stock: 0,
+        lowStockThreshold: 3,
+        imageUrl: '/src/assets/images/product_brass_lamp_1795774275658.jpg',
+        active: true,
+        featured: false,
+        salesCount: 15,
+      },
+      {
+        id: 'dec_diffuseur_cedre',
+        ownerUid: 'preview-owner',
+        name: 'Brume d’Atelier Cèdre Blanc',
+        sku: 'MV-PAR-029',
+        category: 'Parfum d’intérieur',
+        description:
+          'Composition botanique de cèdre de l’Atlas, vétiver et écorce de bergamote dans un flacon ambré rechargeable.',
+        price: 54,
+        costPrice: 17,
+        stock: 4,
+        lowStockThreshold: 6,
+        imageUrl: '/src/assets/images/product_amber_candle_1795774277123.jpg',
+        active: true,
+        featured: false,
+        salesCount: 41,
+      },
+    ],
+    previewReview: {
+      id: 'rev_dec_1',
+      productId: 'dec_vase_albe',
+      authorName: 'Claire Moreau',
+      rating: 5,
+      comment:
+        'Le grain du grès est superbe à la lumière du matin, finitions très soignées.',
+    },
+    movementReasons: [
+      'Réception atelier céramique',
+      'Commande en ligne #CMD-2026-101',
+      'Click & Collect #CMD-2026-102',
+      'Livraison cirier artisanal',
+    ],
   },
+
+  fleuriste: {
+    id: 'fleuriste',
+    label: 'Fleuriste & Botanique',
+    shortLabel: 'Fleuriste',
+    sectorSummary: 'Bouquets de saison, fleurs séchées et vases artisanaux.',
+    boutique: {
+      id: 'main',
+      name: 'L’Atelier Botanique',
+      tagline:
+        'Compositions florales de saison issues de producteurs français, feuillages méditerranéens et contenants en grès.',
+      city: 'Paris · Rue des Martyrs',
+      currency: 'EUR',
+      shopType: 'fleuriste',
+    },
+    heroImageUrl: '/src/assets/images/hero_fleuriste_1795945060681.jpg',
+    heroHeadline: 'Botanique vivante et tiges de saison.',
+    pickupPlaceText: 'à l’atelier floral',
+    promoCode: 'FLORA12',
+    promoDiscountPct: 12,
+    pickupDelayHours: 2,
+    studioImages: [
+      {
+        label: 'Bouquet pivoines & olivier',
+        url: '/src/assets/images/product_bouquet_fleurs_1795945061150.jpg',
+        category: 'Bouquets frais',
+      },
+      {
+        label: 'Vase grès & séchées',
+        url: '/src/assets/images/product_ceramic_vase_1795774275390.jpg',
+        category: 'Fleurs séchées',
+      },
+      {
+        label: 'Bougie botanique',
+        url: '/src/assets/images/product_amber_candle_1795774277123.jpg',
+        category: 'Senteurs',
+      },
+    ],
+    products: [
+      {
+        id: 'flr_bouquet_pivoines',
+        ownerUid: 'preview-owner',
+        name: 'Bouquet Pivoines Ivoire & Olivier',
+        sku: 'AB-BOU-001',
+        category: 'Bouquets frais',
+        description:
+          'Pivoines françaises à cœur généreux liées avec branches d’olivier et eucalyptus cinerea, emballage kraft recyclé.',
+        price: 58,
+        costPrice: 23,
+        stock: 12,
+        lowStockThreshold: 4,
+        imageUrl: '/src/assets/images/product_bouquet_fleurs_1795945061150.jpg',
+        active: true,
+        featured: true,
+        salesCount: 68,
+      },
+      {
+        id: 'flr_vase_sechees',
+        ownerUid: 'preview-owner',
+        name: 'Vase Grès & Herbier de Pampa',
+        sku: 'AB-SEC-004',
+        category: 'Fleurs séchées',
+        description:
+          'Vase en céramique tournée accompagné d’un assemblage durable de pavots séchés, avoine dorée et eucalyptus.',
+        price: 76,
+        costPrice: 30,
+        stock: 8,
+        lowStockThreshold: 4,
+        imageUrl: '/src/assets/images/product_ceramic_vase_1795774275390.jpg',
+        active: true,
+        featured: true,
+        salesCount: 44,
+      },
+      {
+        id: 'flr_bougie_figuier',
+        ownerUid: 'preview-owner',
+        name: 'Bougie Botanique Feuille de Figuier',
+        sku: 'AB-SEN-011',
+        category: 'Senteurs',
+        description:
+          'Notes vertes de figuier sauvage et bois blanc sur cire de colza 100% végétale, 50h de diffusion.',
+        price: 42,
+        costPrice: 14,
+        stock: 19,
+        lowStockThreshold: 6,
+        imageUrl: '/src/assets/images/product_amber_candle_1795774277123.jpg',
+        active: true,
+        featured: true,
+        salesCount: 53,
+      },
+      {
+        id: 'flr_grand_bouquet',
+        ownerUid: 'preview-owner',
+        name: 'Grand Bouquet Réception de Saison',
+        sku: 'AB-BOU-008',
+        category: 'Bouquets frais',
+        description:
+          'Format généreux de 25 tiges sélectionnées le matin même au marché de Rungis auprès de horticulteurs locaux.',
+        price: 88,
+        costPrice: 36,
+        stock: 3,
+        lowStockThreshold: 5,
+        imageUrl: '/src/assets/images/product_bouquet_fleurs_1795945061150.jpg',
+        active: true,
+        featured: false,
+        salesCount: 31,
+      },
+      {
+        id: 'flr_abonnement_mensuel',
+        ownerUid: 'preview-owner',
+        name: 'Duo Vase & Composition Hebdomadaire',
+        sku: 'AB-SEC-014',
+        category: 'Fleurs séchées',
+        description:
+          'Contenant artisanal en grès mat assorti d’une botte de feuillages stabilisés prêts à poser.',
+        price: 94,
+        costPrice: 38,
+        stock: 0,
+        lowStockThreshold: 3,
+        imageUrl: '/src/assets/images/product_ceramic_vase_1795774275390.jpg',
+        active: true,
+        featured: false,
+        salesCount: 18,
+      },
+      {
+        id: 'flr_couronne_eucalyptus',
+        ownerUid: 'preview-owner',
+        name: 'Botte d’Eucalyptus & Olivier Stabilisé',
+        sku: 'AB-BOU-019',
+        category: 'Bouquets frais',
+        description:
+          'Feuillage aromatique séchant naturellement sans perte de couleur, idéal pour grandes pièces à vivre.',
+        price: 34,
+        costPrice: 12,
+        stock: 5,
+        lowStockThreshold: 6,
+        imageUrl: '/src/assets/images/product_bouquet_fleurs_1795945061150.jpg',
+        active: true,
+        featured: false,
+        salesCount: 49,
+      },
+    ],
+    previewReview: {
+      id: 'rev_flr_1',
+      productId: 'flr_bouquet_pivoines',
+      authorName: 'Sophie Delacroix',
+      rating: 5,
+      comment:
+        'Les pivoines se sont ouvertes magnifiquement pendant plus d’une semaine, parfum très délicat.',
+    },
+    movementReasons: [
+      'Arrivage marché floral 05h30',
+      'Livraison bouquet commande en ligne',
+      'Retrait Click & Collect atelier',
+      'Réassort vases céramique',
+    ],
+  },
+
+  epicerie: {
+    id: 'epicerie',
+    label: 'Épicerie Fine & Cave',
+    shortLabel: 'Épicerie Fine',
+    sectorSummary: 'Huiles d’olive de domaine, condiments, fromages et accords gourmets.',
+    boutique: {
+      id: 'main',
+      name: 'L’Épicerie Bonnet',
+      tagline:
+        'Sélection exigeante de producteurs indépendants : huiles première pression, condiments truffés et charcuteries de terroir.',
+      city: 'Bordeaux · Quartier Chartrons',
+      currency: 'EUR',
+      shopType: 'epicerie',
+    },
+    heroImageUrl: '/src/assets/images/hero_epicerie_fine_1795945061184.jpg',
+    heroHeadline: 'Récoltes de domaine et table de terroir.',
+    pickupPlaceText: 'au comptoir de l’épicerie',
+    promoCode: 'GOURMET15',
+    promoDiscountPct: 15,
+    pickupDelayHours: 2,
+    studioImages: [
+      {
+        label: 'Huile d’olive & tapenade',
+        url: '/src/assets/images/product_epicerie_huile_1795945063112.jpg',
+        category: 'Huiles & Condiments',
+      },
+      {
+        label: 'Terrine & saucisson',
+        url: '/src/assets/images/product_terrine_charcuterie_1795944255994.jpg',
+        category: 'Salaisons',
+      },
+      {
+        label: 'Pain & accompagnements',
+        url: '/src/assets/images/product_pain_levain_1795945059916.jpg',
+        category: 'Pantry & Pains',
+      },
+    ],
+    products: [
+      {
+        id: 'epi_huile_oliveraie',
+        ownerUid: 'preview-owner',
+        name: 'Huile d’Olive Extra Vierge L’Oliveraie (750 ml)',
+        sku: 'EB-HUI-001',
+        category: 'Huiles & Condiments',
+        description:
+          'Première pression à froid en Provence, fruité vert intense aux notes d’artichaut cru et d’amande fraîche.',
+        price: 34,
+        costPrice: 14,
+        stock: 18,
+        lowStockThreshold: 6,
+        imageUrl: '/src/assets/images/product_epicerie_huile_1795945063112.jpg',
+        active: true,
+        featured: true,
+        salesCount: 81,
+      },
+      {
+        id: 'epi_coffret_tapenade',
+        ownerUid: 'preview-owner',
+        name: 'Duo Tapenade Noire & Fleur de Sel',
+        sku: 'EB-HUI-006',
+        category: 'Huiles & Condiments',
+        description:
+          'Olives de Nyons AOP broyées à la meule avec câpres et anchois, accompagnées de fleur de sel récoltée à la main.',
+        price: 22,
+        costPrice: 8.5,
+        stock: 4,
+        lowStockThreshold: 6,
+        imageUrl: '/src/assets/images/product_epicerie_huile_1795945063112.jpg',
+        active: true,
+        featured: true,
+        salesCount: 63,
+      },
+      {
+        id: 'epi_coffret_terroir',
+        ownerUid: 'preview-owner',
+        name: 'Coffret Dégustation Terrine & Saucisson',
+        sku: 'EB-SAL-010',
+        category: 'Salaisons',
+        description:
+          'Terrine aux pistaches torréfiées, saucisson sec d’Ardèche affiné 8 semaines et moutarde à l’ancienne.',
+        price: 36,
+        costPrice: 14,
+        stock: 11,
+        lowStockThreshold: 5,
+        imageUrl: '/src/assets/images/product_terrine_charcuterie_1795944255994.jpg',
+        active: true,
+        featured: true,
+        salesCount: 52,
+      },
+      {
+        id: 'epi_panier_matin',
+        ownerUid: 'preview-owner',
+        name: 'Assortiment Petit-Déjeuner Confiture & Beurre',
+        sku: 'EB-PAN-014',
+        category: 'Pantry & Pains',
+        description:
+          'Confiture de framboises cuite au chaudron de cuivre, beurre de baratte salé et miche artisanale.',
+        price: 27,
+        costPrice: 10.5,
+        stock: 9,
+        lowStockThreshold: 4,
+        imageUrl: '/src/assets/images/product_pain_levain_1795945059916.jpg',
+        active: true,
+        featured: false,
+        salesCount: 37,
+      },
+      {
+        id: 'epi_huile_truffee',
+        ownerUid: 'preview-owner',
+        name: 'Grand Cru d’Olive & Truffe Noire (250 ml)',
+        sku: 'EB-HUI-019',
+        category: 'Huiles & Condiments',
+        description:
+          'Macération naturelle de truffe noire du Périgord dans une huile monovariétale douce.',
+        price: 44,
+        costPrice: 19,
+        stock: 0,
+        lowStockThreshold: 4,
+        imageUrl: '/src/assets/images/product_epicerie_huile_1795945063112.jpg',
+        active: true,
+        featured: false,
+        salesCount: 28,
+      },
+      {
+        id: 'epi_planche_apero',
+        ownerUid: 'preview-owner',
+        name: 'Panier Apéritif des Chartrons',
+        sku: 'EB-SAL-022',
+        category: 'Salaisons',
+        description:
+          'Saucisson fermier, terrine forestière, olives marinées et crackers au romarin pour 4 convives.',
+        price: 49,
+        costPrice: 19.5,
+        stock: 5,
+        lowStockThreshold: 6,
+        imageUrl: '/src/assets/images/product_terrine_charcuterie_1795944255994.jpg',
+        active: true,
+        featured: false,
+        salesCount: 45,
+      },
+    ],
+    previewReview: {
+      id: 'rev_epi_1',
+      productId: 'epi_huile_oliveraie',
+      authorName: 'Antoine Girard',
+      rating: 5,
+      comment:
+        'Huile d’olive très aromatique, parfaite en finition sur des légumes rôtis ou du pain grillé.',
+    },
+    movementReasons: [
+      'Réception domaine oléicole Provence',
+      'Expédition commande en ligne',
+      'Click & Collect comptoir',
+      'Vente dégustation boutique',
+    ],
+  },
+};
+
+export const SHOP_TYPE_LIST: ShopTypePreset[] = [
+  SHOP_TYPE_PRESETS.boucherie,
+  SHOP_TYPE_PRESETS.boulangerie,
+  SHOP_TYPE_PRESETS.deco,
+  SHOP_TYPE_PRESETS.fleuriste,
+  SHOP_TYPE_PRESETS.epicerie,
 ];
 
-export function sanitizeText(value: string, maxLength: number): string {
-  return value.trim().slice(0, maxLength);
-}
-
-export function sanitizeId(value: string, maxLength = 40): string {
-  const cleaned = value
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]/g, '-')
-    .replace(/-+/g, '-')
-    .slice(0, maxLength);
-  return cleaned || 'ITEM-01';
-}
-
-export function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat('fr-FR', {
-    style: 'currency',
-    currency: 'EUR',
-  }).format(amount);
-}
+export const DEFAULT_SHOP_TYPE: ShopType = 'boucherie';
 
 export const PREVIEW_BOUTIQUE: BoutiqueConfig = {
-  id: 'main',
-  name: 'Boucherie Valmont',
-  tagline:
-    'Viandes maturées sur l’os en cave, volailles fermières Label Rouge et charcuterie artisanale préparées chaque matin.',
-  city: 'Lyon · Halles & Rue Mercière',
+  ...SHOP_TYPE_PRESETS[DEFAULT_SHOP_TYPE].boutique,
   ownerUid: 'preview-owner',
-  currency: 'EUR',
 };
 
 export const DEFAULT_MODULES_TEMPLATE: Omit<ShopModule, 'ownerUid' | 'updatedAt'>[] = [
@@ -74,7 +846,7 @@ export const DEFAULT_MODULES_TEMPLATE: Omit<ShopModule, 'ownerUid' | 'updatedAt'
     name: 'Commande en ligne & Panier',
     category: 'ventes',
     description:
-      'Transforme la vitrine en boucherie en ligne avec panier latéral, tunnel de commande et suivi client.',
+      'Transforme la vitrine en boutique transactionnelle avec panier latéral, tunnel de commande et suivi client.',
     enabled: true,
   },
   {
@@ -83,7 +855,7 @@ export const DEFAULT_MODULES_TEMPLATE: Omit<ShopModule, 'ownerUid' | 'updatedAt'
     name: 'Indicateurs de stock vitrine',
     category: 'vitrine',
     description:
-      'Affiche la disponibilité et les dernières pièces restantes directement sur les découpes exposées.',
+      'Affiche la disponibilité et les dernières pièces restantes directement sur les articles exposés.',
     enabled: true,
   },
   {
@@ -94,18 +866,18 @@ export const DEFAULT_MODULES_TEMPLATE: Omit<ShopModule, 'ownerUid' | 'updatedAt'
     description:
       'Active un bandeau promotionnel en haut de la vitrine et le champ de réduction lors du passage en caisse.',
     enabled: true,
-    promoCode: 'BOUCHERIE10',
-    promoDiscountPct: 10,
+    promoCode: SHOP_TYPE_PRESETS[DEFAULT_SHOP_TYPE].promoCode,
+    promoDiscountPct: SHOP_TYPE_PRESETS[DEFAULT_SHOP_TYPE].promoDiscountPct,
   },
   {
     id: 'click_collect',
     key: 'click_collect',
-    name: 'Click & Collect au comptoir',
+    name: 'Click & Collect en boutique',
     category: 'logistique',
     description:
-      'Propose aux clients le retrait coupe-file à la boucherie sous délai configurable lors de la commande.',
+      'Propose aux clients le retrait coupe-file sur place sous délai configurable lors de la commande.',
     enabled: true,
-    pickupDelayHours: 1,
+    pickupDelayHours: SHOP_TYPE_PRESETS[DEFAULT_SHOP_TYPE].pickupDelayHours,
   },
   {
     id: 'reviews',
@@ -113,7 +885,7 @@ export const DEFAULT_MODULES_TEMPLATE: Omit<ShopModule, 'ownerUid' | 'updatedAt'
     name: 'Avis clients vérifiés',
     category: 'vitrine',
     description:
-      'Ajoute les notes et retours de dégustation des clients sur chaque fiche produit.',
+      'Ajoute les notes et commentaires des clients sur chaque fiche produit.',
     enabled: true,
   },
   {
@@ -142,110 +914,27 @@ export const PREVIEW_MODULES: ShopModule[] = DEFAULT_MODULES_TEMPLATE.map((m) =>
   ownerUid: 'preview-owner',
 }));
 
-export const PREVIEW_PRODUCTS: Product[] = [
-  {
-    id: 'bch_cote_boeuf',
-    ownerUid: 'preview-owner',
-    name: 'Côte de Bœuf Maturée 45 Jours (1,2 kg)',
-    sku: 'BV-BOV-001',
-    category: 'Bœuf maturé',
-    description:
-      'Pièce persillée issue d’élevages de plein air du Charolais, affinée 45 jours en cave de maturation pour une tendreté exceptionnelle.',
-    price: 68,
-    costPrice: 34,
-    stock: 9,
-    lowStockThreshold: 4,
-    imageUrl: '/src/assets/images/product_cote_boeuf_1795944255819.jpg',
-    active: true,
-    featured: true,
-    salesCount: 42,
-  },
-  {
-    id: 'bch_magret_fermier',
-    ownerUid: 'preview-owner',
-    name: 'Magrets de Canard Fermiers (Lot de 2)',
-    sku: 'BV-VOL-004',
-    category: 'Volaille fermière',
-    description:
-      'Canards élevés en liberté dans le Sud-Ouest, peau quadrillée prête à saisir à la poêle ou à la plancha.',
-    price: 29,
-    costPrice: 13,
-    stock: 4,
-    lowStockThreshold: 6,
-    imageUrl: '/src/assets/images/product_magret_canard_1795944255785.jpg',
-    active: true,
-    featured: true,
-    salesCount: 64,
-  },
-  {
-    id: 'bch_terrine_charcuterie',
-    ownerUid: 'preview-owner',
-    name: 'Terrine Maison & Saucisson d’Auvergne',
-    sku: 'BV-CHA-011',
-    category: 'Charcuterie maison',
-    description:
-      'Terrine de campagne aux pistaches et herbes fraîches accompagnée d’un saucisson pur porc affiné en montagne.',
-    price: 24,
-    costPrice: 9,
-    stock: 22,
-    lowStockThreshold: 8,
-    imageUrl: '/src/assets/images/product_terrine_charcuterie_1795944255994.jpg',
-    active: true,
-    featured: true,
-    salesCount: 89,
-  },
-  {
-    id: 'bch_entrecote_aubrac',
-    ownerUid: 'preview-owner',
-    name: 'Entrecôte Persillée d’Aubrac (350 g)',
-    sku: 'BV-BOV-003',
-    category: 'Bœuf maturé',
-    description:
-      'Découpe épaisse au couteau dans le train de côtes, goût franc et beurre noisette naturel à la cuisson.',
-    price: 26,
-    costPrice: 12,
-    stock: 16,
-    lowStockThreshold: 5,
-    imageUrl: '/src/assets/images/product_cote_boeuf_1795944255819.jpg',
-    active: true,
-    featured: false,
-    salesCount: 53,
-  },
-  {
-    id: 'bch_supreme_volaille',
-    ownerUid: 'preview-owner',
-    name: 'Suprêmes de Volaille Fermière aux Herbes',
-    sku: 'BV-VOL-009',
-    category: 'Volaille fermière',
-    description:
-      'Blancs avec manchon levés sur carcasse, marinés légèrement au romarin et fleur de sel.',
-    price: 21,
-    costPrice: 9,
-    stock: 0,
-    lowStockThreshold: 4,
-    imageUrl: '/src/assets/images/product_magret_canard_1795944255785.jpg',
-    active: true,
-    featured: false,
-    salesCount: 31,
-  },
-  {
-    id: 'bch_plateau_aperitif',
-    ownerUid: 'preview-owner',
-    name: 'Plateau Dégustation Charcuteries Fines (600 g)',
-    sku: 'BV-CHA-018',
-    category: 'Charcuterie maison',
-    description:
-      'Assortiment tranché minute : jambon sec 18 mois, saucisson artisanal, terrine forestière et condiments.',
-    price: 38,
-    costPrice: 15,
-    stock: 5,
-    lowStockThreshold: 6,
-    imageUrl: '/src/assets/images/product_terrine_charcuterie_1795944255994.jpg',
-    active: true,
-    featured: false,
-    salesCount: 47,
-  },
-];
+export const PREVIEW_PRODUCTS: Product[] = SHOP_TYPE_PRESETS[DEFAULT_SHOP_TYPE].products;
+
+export function sanitizeText(value: string, maxLength: number): string {
+  return value.trim().slice(0, maxLength);
+}
+
+export function sanitizeId(value: string, maxLength = 40): string {
+  const cleaned = value
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, maxLength);
+  return cleaned || 'ITEM-01';
+}
+
+export function formatCurrency(amount: number): string {
+  return new Intl.NumberFormat('fr-FR', {
+    style: 'currency',
+    currency: 'EUR',
+  }).format(amount);
+}
 
 export function getModuleMap(modules: ShopModule[]): Record<ModuleKey, ShopModule> {
   const map = {} as Record<ModuleKey, ShopModule>;
@@ -264,9 +953,10 @@ function getPastDateKey(daysAgo: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-async function writeCatalogAndLedgers(
+async function writeCatalogAndLedgersForPreset(
   ownerUid: string,
-  idSuffix = 'bch',
+  preset: ShopTypePreset,
+  idSuffix: string,
 ): Promise<void> {
   const catalogBatch = writeBatch(db);
 
@@ -280,16 +970,18 @@ async function writeCatalogAndLedgers(
       enabled: mod.enabled,
       updatedAt: serverTimestamp(),
     };
-    if (mod.promoCode !== undefined) payload.promoCode = mod.promoCode;
-    if (mod.promoDiscountPct !== undefined) payload.promoDiscountPct = mod.promoDiscountPct;
-    if (mod.pickupDelayHours !== undefined) payload.pickupDelayHours = mod.pickupDelayHours;
-    if (mod.defaultLowStockThreshold !== undefined) {
+    if (mod.key === 'promotions') {
+      payload.promoCode = preset.promoCode;
+      payload.promoDiscountPct = preset.promoDiscountPct;
+    } else if (mod.key === 'click_collect') {
+      payload.pickupDelayHours = preset.pickupDelayHours;
+    } else if (mod.defaultLowStockThreshold !== undefined) {
       payload.defaultLowStockThreshold = mod.defaultLowStockThreshold;
     }
     catalogBatch.set(doc(db, 'modules', mod.id), payload);
   }
 
-  for (const prod of PREVIEW_PRODUCTS) {
+  for (const prod of preset.products) {
     catalogBatch.set(doc(db, 'products', prod.id), {
       ownerUid,
       name: prod.name,
@@ -316,20 +1008,21 @@ async function writeCatalogAndLedgers(
   }
 
   const ledgerBatch = writeBatch(db);
+  const p = preset.products;
 
   const sampleSales = [
-    { id: `${idSuffix}_sale_01`, daysAgo: 13, prod: PREVIEW_PRODUCTS[0], qty: 3, channel: 'click_collect' },
-    { id: `${idSuffix}_sale_02`, daysAgo: 12, prod: PREVIEW_PRODUCTS[2], qty: 6, channel: 'in_store' },
-    { id: `${idSuffix}_sale_03`, daysAgo: 10, prod: PREVIEW_PRODUCTS[1], qty: 4, channel: 'online' },
-    { id: `${idSuffix}_sale_04`, daysAgo: 9, prod: PREVIEW_PRODUCTS[5], qty: 5, channel: 'click_collect' },
-    { id: `${idSuffix}_sale_05`, daysAgo: 8, prod: PREVIEW_PRODUCTS[3], qty: 6, channel: 'in_store' },
-    { id: `${idSuffix}_sale_06`, daysAgo: 6, prod: PREVIEW_PRODUCTS[2], qty: 7, channel: 'online' },
-    { id: `${idSuffix}_sale_07`, daysAgo: 5, prod: PREVIEW_PRODUCTS[0], qty: 2, channel: 'click_collect' },
-    { id: `${idSuffix}_sale_08`, daysAgo: 4, prod: PREVIEW_PRODUCTS[3], qty: 5, channel: 'online' },
-    { id: `${idSuffix}_sale_09`, daysAgo: 3, prod: PREVIEW_PRODUCTS[4], qty: 4, channel: 'in_store' },
-    { id: `${idSuffix}_sale_10`, daysAgo: 2, prod: PREVIEW_PRODUCTS[1], qty: 5, channel: 'click_collect' },
-    { id: `${idSuffix}_sale_11`, daysAgo: 1, prod: PREVIEW_PRODUCTS[0], qty: 4, channel: 'online' },
-    { id: `${idSuffix}_sale_12`, daysAgo: 0, prod: PREVIEW_PRODUCTS[5], qty: 3, channel: 'click_collect' },
+    { id: `${idSuffix}_sale_01`, daysAgo: 13, prod: p[0], qty: 3, channel: 'click_collect' },
+    { id: `${idSuffix}_sale_02`, daysAgo: 12, prod: p[2], qty: 5, channel: 'in_store' },
+    { id: `${idSuffix}_sale_03`, daysAgo: 10, prod: p[1], qty: 4, channel: 'online' },
+    { id: `${idSuffix}_sale_04`, daysAgo: 9, prod: p[5], qty: 4, channel: 'click_collect' },
+    { id: `${idSuffix}_sale_05`, daysAgo: 8, prod: p[3], qty: 5, channel: 'in_store' },
+    { id: `${idSuffix}_sale_06`, daysAgo: 6, prod: p[2], qty: 6, channel: 'online' },
+    { id: `${idSuffix}_sale_07`, daysAgo: 5, prod: p[0], qty: 2, channel: 'click_collect' },
+    { id: `${idSuffix}_sale_08`, daysAgo: 4, prod: p[3], qty: 4, channel: 'online' },
+    { id: `${idSuffix}_sale_09`, daysAgo: 3, prod: p[4], qty: 3, channel: 'in_store' },
+    { id: `${idSuffix}_sale_10`, daysAgo: 2, prod: p[1], qty: 5, channel: 'click_collect' },
+    { id: `${idSuffix}_sale_11`, daysAgo: 1, prod: p[0], qty: 4, channel: 'online' },
+    { id: `${idSuffix}_sale_12`, daysAgo: 0, prod: p[5], qty: 3, channel: 'click_collect' },
   ] as const;
 
   for (const s of sampleSales) {
@@ -337,7 +1030,7 @@ async function writeCatalogAndLedgers(
     const margin = Number(((s.prod.price - s.prod.costPrice) * s.qty).toFixed(2));
     ledgerBatch.set(doc(db, 'sales_records', s.id), {
       ownerUid,
-      orderId: `ORD-BCH-${s.id.toUpperCase()}`,
+      orderId: `ORD-${preset.id.toUpperCase()}-${s.id.slice(-7).toUpperCase()}`,
       productId: s.prod.id,
       productName: s.prod.name,
       category: s.prod.category,
@@ -352,38 +1045,39 @@ async function writeCatalogAndLedgers(
     });
   }
 
+  const reasons = preset.movementReasons;
   const initialMovements = [
     {
       id: `${idSuffix}_mov_01`,
-      product: PREVIEW_PRODUCTS[0],
-      delta: 12,
+      product: p[0],
+      delta: p[0].stock + 3,
       prev: 0,
-      next: 12,
-      reason: 'Sortie cave de maturation 45j',
+      next: p[0].stock + 3,
+      reason: reasons[0],
     },
     {
       id: `${idSuffix}_mov_02`,
-      product: PREVIEW_PRODUCTS[0],
+      product: p[0],
       delta: -3,
-      prev: 12,
-      next: 9,
-      reason: 'Click & Collect #CMD-4812',
+      prev: p[0].stock + 3,
+      next: p[0].stock,
+      reason: reasons[1],
     },
     {
       id: `${idSuffix}_mov_03`,
-      product: PREVIEW_PRODUCTS[1],
+      product: p[1],
       delta: -4,
-      prev: 8,
-      next: 4,
-      reason: 'Commandes en ligne du week-end',
+      prev: p[1].stock + 4,
+      next: p[1].stock,
+      reason: reasons[2],
     },
     {
       id: `${idSuffix}_mov_04`,
-      product: PREVIEW_PRODUCTS[2],
-      delta: 25,
+      product: p[2],
+      delta: p[2].stock,
       prev: 0,
-      next: 25,
-      reason: 'Fabrication charcuterie du matin',
+      next: p[2].stock,
+      reason: reasons[3],
     },
   ];
 
@@ -407,25 +1101,31 @@ async function writeCatalogAndLedgers(
   }
 }
 
-export async function seedInitialWorkspaceData(ownerUid: string): Promise<void> {
+export async function seedInitialWorkspaceData(
+  ownerUid: string,
+  shopType: ShopType = DEFAULT_SHOP_TYPE,
+): Promise<void> {
+  const preset = SHOP_TYPE_PRESETS[shopType];
   try {
     await setDoc(doc(db, 'boutiques', 'main'), {
-      name: PREVIEW_BOUTIQUE.name,
-      tagline: PREVIEW_BOUTIQUE.tagline,
-      city: PREVIEW_BOUTIQUE.city,
+      name: preset.boutique.name,
+      tagline: preset.boutique.tagline,
+      city: preset.boutique.city,
       ownerUid,
       currency: 'EUR',
+      shopType: preset.id,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'boutiques/main');
   }
 
-  await writeCatalogAndLedgers(ownerUid, 'bch');
+  await writeCatalogAndLedgersForPreset(ownerUid, preset, preset.id.slice(0, 3));
 }
 
-export async function applyBoucheriePresetToExistingStore(params: {
+export async function applyShopTypePresetToExistingStore(params: {
   ownerUid: string;
+  shopType: ShopType;
   existingProducts: Product[];
   existingSales: SaleRecord[];
   existingMovements: StockMovement[];
@@ -433,17 +1133,21 @@ export async function applyBoucheriePresetToExistingStore(params: {
 }): Promise<void> {
   const {
     ownerUid,
+    shopType,
     existingProducts,
     existingSales,
     existingMovements,
     isAdmin,
   } = params;
 
+  const preset = SHOP_TYPE_PRESETS[shopType];
+
   try {
     await updateDoc(doc(db, 'boutiques', 'main'), {
-      name: PREVIEW_BOUTIQUE.name,
-      tagline: PREVIEW_BOUTIQUE.tagline,
-      city: PREVIEW_BOUTIQUE.city,
+      name: preset.boutique.name,
+      tagline: preset.boutique.tagline,
+      city: preset.boutique.city,
+      shopType: preset.id,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -483,6 +1187,8 @@ export async function applyBoucheriePresetToExistingStore(params: {
     }
   }
 
-  const suffix = isAdmin ? 'bch' : `bch_${Date.now().toString(36)}`;
-  await writeCatalogAndLedgers(ownerUid, suffix);
+  const suffix = isAdmin
+    ? preset.id.slice(0, 3)
+    : `${preset.id.slice(0, 3)}_${Date.now().toString(36)}`;
+  await writeCatalogAndLedgersForPreset(ownerUid, preset, suffix);
 }
