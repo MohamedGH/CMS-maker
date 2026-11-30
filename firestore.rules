@@ -39,8 +39,51 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/boutiques/main).data.ownerUid == request.auth.uid;
     }
 
+    function isSiteOwner(siteId) {
+      return isVerified()
+        && isValidId(siteId)
+        && exists(/databases/$(database)/documents/boutiques/$(siteId))
+        && get(/databases/$(database)/documents/boutiques/$(siteId)).data.ownerUid == request.auth.uid;
+    }
+
     function isOwnerOrAdmin() {
       return isEmailAdmin() || isStoreOwner();
+    }
+
+    function isSafeUrl(u) {
+      return u is string
+        && u.size() <= 500
+        && !u.lower().matches('^\\s*(javascript|data|vbscript|file|blob):.*')
+        && (u.size() == 0 || u.matches('^(/$|/[^/].*|#.*|https://.*|http://.*|mailto:.*|tel:.*)$'));
+    }
+
+    function isValidBlockType(t) {
+      return t in [
+        'hero', 'richtext', 'image', 'imagegallery', 'productgrid',
+        'categorygrid', 'featuredproducts', 'testimonials', 'faq',
+        'contactform', 'openinghours', 'map', 'cta', 'blogfeed', 'video'
+      ];
+    }
+
+    function isValidPageBlock(b) {
+      return b is map
+        && b.keys().hasAll(['id', 'type'])
+        && b.keys().hasOnly([
+          'id', 'type', 'title', 'subtitle', 'content',
+          'imageUrl', 'secondaryImageUrl', 'buttonText', 'buttonUrl',
+          'items', 'settings'
+        ])
+        && isValidId(b.id)
+        && isValidBlockType(b.type)
+        && (!('title' in b) || (b.title is string && b.title.size() <= 160))
+        && (!('subtitle' in b) || (b.subtitle is string && b.subtitle.size() <= 240))
+        && (!('content' in b) || (b.content is string && b.content.size() <= 5000))
+        && (!('imageUrl' in b) || isSafeUrl(b.imageUrl))
+        && (!('secondaryImageUrl' in b) || isSafeUrl(b.secondaryImageUrl))
+        && (!('buttonText' in b) || (b.buttonText is string && b.buttonText.size() <= 80))
+        && (!('buttonUrl' in b) || isSafeUrl(b.buttonUrl))
+        && (!('items' in b) || (b.items is list && b.items.size() <= 30))
+        && (!('settings' in b) || b.settings is map);
     }
 
     function isValidBoutique(data) {
@@ -64,7 +107,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerUid', 'name', 'sku', 'category', 'description',
           'price', 'costPrice', 'stock', 'lowStockThreshold',
-          'imageUrl', 'active', 'featured', 'salesCount', 'createdAt', 'updatedAt'
+          'imageUrl', 'active', 'featured', 'salesCount', 'isDemo', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerUid)
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
@@ -75,11 +118,38 @@ service cloud.firestore {
         && data.costPrice is number && data.costPrice >= 0 && data.costPrice <= 1000000
         && data.stock is int && data.stock >= 0 && data.stock <= 1000000
         && data.lowStockThreshold is int && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 100000
-        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && isSafeUrl(data.imageUrl)
         && data.active is bool
         && data.featured is bool
         && data.salesCount is int && data.salesCount >= 0 && data.salesCount <= 10000000
+        && (!('isDemo' in data) || data.isDemo is bool)
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProduct(data) {
+      return data.keys().hasAll([
+        'ownerUid', 'name', 'sku', 'category', 'description',
+        'price', 'availability', 'publicStock',
+        'imageUrl', 'active', 'featured', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'ownerUid', 'name', 'sku', 'category', 'description',
+          'price', 'availability', 'publicStock',
+          'imageUrl', 'active', 'featured', 'isDemo', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.sku is string && data.sku.size() >= 2 && data.sku.size() <= 40 && data.sku.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 1000
+        && data.price is number && data.price >= 0 && data.price <= 1000000
+        && data.availability in ['in_stock', 'low_stock', 'out_of_stock']
+        && (data.publicStock == null || (data.publicStock is int && data.publicStock >= 0 && data.publicStock <= 1000000))
+        && isSafeUrl(data.imageUrl)
+        && data.active is bool
+        && data.featured is bool
+        && (!('isDemo' in data) || data.isDemo is bool)
         && data.updatedAt is timestamp;
     }
 
@@ -139,7 +209,7 @@ service cloud.firestore {
         'ownerUid', 'productId', 'productName', 'delta', 'previousStock', 'newStock', 'reason', 'createdAt'
       ])
         && data.keys().hasOnly([
-          'ownerUid', 'productId', 'productName', 'delta', 'previousStock', 'newStock', 'reason', 'createdAt'
+          'ownerUid', 'productId', 'productName', 'delta', 'previousStock', 'newStock', 'reason', 'isDemo', 'createdAt'
         ])
         && isValidId(data.ownerUid)
         && isValidId(data.productId)
@@ -148,6 +218,7 @@ service cloud.firestore {
         && data.previousStock is int && data.previousStock >= 0 && data.previousStock <= 1000000
         && data.newStock is int && data.newStock >= 0 && data.newStock <= 1000000
         && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 120
+        && (!('isDemo' in data) || data.isDemo is bool)
         && data.createdAt is timestamp;
     }
 
@@ -160,7 +231,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerUid', 'orderId', 'productId', 'productName', 'category',
           'quantity', 'unitPrice', 'unitCost', 'revenue', 'margin',
-          'channel', 'dateKey', 'createdAt'
+          'channel', 'dateKey', 'isDemo', 'createdAt'
         ])
         && isValidId(data.ownerUid)
         && isValidId(data.orderId)
@@ -174,29 +245,44 @@ service cloud.firestore {
         && data.margin is number && data.margin >= -1000000 && data.margin <= 10000000
         && data.channel in ['online', 'click_collect', 'in_store']
         && data.dateKey is string && data.dateKey.size() >= 10 && data.dateKey.size() <= 16
+        && (!('isDemo' in data) || data.isDemo is bool)
         && data.createdAt is timestamp;
     }
 
     function isValidReview(data) {
       return data.keys().hasAll(['productId', 'authorName', 'rating', 'comment', 'createdAt'])
-        && data.keys().hasOnly(['productId', 'authorName', 'rating', 'comment', 'createdAt'])
+        && data.keys().hasOnly(['productId', 'authorName', 'rating', 'comment', 'verifiedPurchase', 'isDemo', 'createdAt'])
         && isValidId(data.productId)
         && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80
         && data.rating is int && data.rating >= 1 && data.rating <= 5
         && data.comment is string && data.comment.size() >= 3 && data.comment.size() <= 500
+        && (!('verifiedPurchase' in data) || data.verifiedPurchase is bool)
+        && (!('isDemo' in data) || data.isDemo is bool)
         && data.createdAt is timestamp;
     }
 
     function isValidPage(data) {
-      return data.keys().hasAll(['ownerUid', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'updatedAt'])
-        && data.keys().hasOnly(['ownerUid', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'updatedAt'])
+      return data.keys().hasAll(['ownerUid', 'siteId', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'siteId', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'isDemo', 'updatedAt'])
         && isValidId(data.ownerUid)
+        && isValidId(data.siteId)
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
-        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 60 && data.slug.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 60 && data.slug.matches('^[a-z0-9_\\-]+$')
         && data.isHomepage is bool
         && data.published is bool
         && data.order is int && data.order >= 0 && data.order <= 1000
-        && data.blocks is list && data.blocks.size() <= 50
+        && data.blocks is list && data.blocks.size() <= 30
+        && (data.blocks.size() < 1 || isValidPageBlock(data.blocks[0]))
+        && (data.blocks.size() < 2 || isValidPageBlock(data.blocks[1]))
+        && (data.blocks.size() < 3 || isValidPageBlock(data.blocks[2]))
+        && (data.blocks.size() < 4 || isValidPageBlock(data.blocks[3]))
+        && (data.blocks.size() < 5 || isValidPageBlock(data.blocks[4]))
+        && (data.blocks.size() < 6 || isValidPageBlock(data.blocks[5]))
+        && (data.blocks.size() < 7 || isValidPageBlock(data.blocks[6]))
+        && (data.blocks.size() < 8 || isValidPageBlock(data.blocks[7]))
+        && (data.blocks.size() < 9 || isValidPageBlock(data.blocks[8]))
+        && (data.blocks.size() < 10 || isValidPageBlock(data.blocks[9]))
+        && (!('isDemo' in data) || data.isDemo is bool)
         && data.updatedAt is timestamp;
     }
 
@@ -218,9 +304,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Private merchant catalog: costPrice, exact stock, thresholds, salesCount, inactive products
     match /products/{productId} {
-      allow get: if isValidId(productId);
-      allow list: if true;
+      allow get: if isValidId(productId)
+        && isVerified()
+        && (existing().ownerUid == request.auth.uid || isEmailAdmin());
+      allow list: if isVerified()
+        && (existing().ownerUid == request.auth.uid || isEmailAdmin());
       allow create: if isOwnerOrAdmin()
         && isValidId(productId)
         && isValidProduct(incoming())
@@ -236,12 +326,39 @@ service cloud.firestore {
         && (
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'sku', 'category', 'description', 'price', 'costPrice',
-            'stock', 'lowStockThreshold', 'imageUrl', 'active', 'featured', 'updatedAt'
+            'stock', 'lowStockThreshold', 'imageUrl', 'active', 'featured', 'isDemo', 'updatedAt'
           ])
           || incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'salesCount', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt'])
         );
-      allow delete: if isOwnerOrAdmin() && isValidId(productId);
+      allow delete: if isOwnerOrAdmin()
+        && isValidId(productId)
+        && (existing().ownerUid == request.auth.uid || isEmailAdmin());
+    }
+
+    // Public storefront catalog projection (no costPrice, no thresholds, no salesCount)
+    match /public_products/{productId} {
+      allow get: if isValidId(productId)
+        && (existing().active == true || (isVerified() && (existing().ownerUid == request.auth.uid || isEmailAdmin())));
+      allow list: if existing().active == true
+        || (isVerified() && (existing().ownerUid == request.auth.uid || isEmailAdmin()));
+      allow create: if isOwnerOrAdmin()
+        && isValidId(productId)
+        && isValidPublicProduct(incoming())
+        && (incoming().ownerUid == request.auth.uid || isEmailAdmin())
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerOrAdmin()
+        && isValidId(productId)
+        && isValidPublicProduct(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'sku', 'category', 'description', 'price',
+          'availability', 'publicStock', 'imageUrl', 'active', 'featured', 'isDemo', 'updatedAt'
+        ]);
+      allow delete: if isOwnerOrAdmin()
+        && isValidId(productId)
+        && (existing().ownerUid == request.auth.uid || isEmailAdmin());
     }
 
     match /modules/{moduleId} {
@@ -302,7 +419,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/products/$(incoming().productId))
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isEmailAdmin() && isValidId(movementId);
+      allow delete: if (isOwnerOrAdmin() && (existing().ownerUid == request.auth.uid || isEmailAdmin())) && isValidId(movementId);
     }
 
     match /sales_records/{recordId} {
@@ -314,7 +431,7 @@ service cloud.firestore {
         && (incoming().ownerUid == request.auth.uid || isEmailAdmin())
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isEmailAdmin() && isValidId(recordId);
+      allow delete: if (isOwnerOrAdmin() && (existing().ownerUid == request.auth.uid || isEmailAdmin())) && isValidId(recordId);
     }
 
     match /reviews/{reviewId} {
@@ -322,28 +439,44 @@ service cloud.firestore {
       allow list: if true;
       allow create: if isValidId(reviewId)
         && isValidReview(incoming())
+        && (!('verifiedPurchase' in incoming()) || incoming().verifiedPurchase == false)
+        && (!('isDemo' in incoming()) || incoming().isDemo == false)
         && incoming().createdAt == request.time
-        && exists(/databases/$(database)/documents/products/$(incoming().productId))
+        && (
+          exists(/databases/$(database)/documents/public_products/$(incoming().productId))
+          || exists(/databases/$(database)/documents/products/$(incoming().productId))
+        )
         && exists(/databases/$(database)/documents/modules/reviews)
         && get(/databases/$(database)/documents/modules/reviews).data.enabled == true;
       allow update: if false;
       allow delete: if isOwnerOrAdmin() && isValidId(reviewId);
     }
 
+    // CMS Pages: published pages are publicly readable; draft pages are owner/admin only.
     match /pages/{pageId} {
-      allow get: if isValidId(pageId);
-      allow list: if true;
-      allow create: if isOwnerOrAdmin()
-        && isValidId(pageId)
+      allow get: if isValidId(pageId)
+        && (
+          existing().published == true
+          || (isVerified() && (existing().ownerUid == request.auth.uid || isEmailAdmin()))
+        );
+      allow list: if existing().published == true
+        || (isVerified() && (existing().ownerUid == request.auth.uid || isEmailAdmin()));
+      allow create: if isValidId(pageId)
         && isValidPage(incoming())
+        && (isSiteOwner(incoming().siteId) || isEmailAdmin())
         && (incoming().ownerUid == request.auth.uid || isEmailAdmin())
         && incoming().updatedAt == request.time;
-      allow update: if isOwnerOrAdmin()
-        && isValidId(pageId)
+      allow update: if isValidId(pageId)
         && isValidPage(incoming())
+        && (isSiteOwner(existing().siteId) || isEmailAdmin())
         && incoming().ownerUid == existing().ownerUid
-        && incoming().updatedAt == request.time;
-      allow delete: if isOwnerOrAdmin() && isValidId(pageId);
+        && incoming().siteId == existing().siteId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'isDemo', 'updatedAt'
+        ]);
+      allow delete: if isValidId(pageId)
+        && (isSiteOwner(existing().siteId) || isEmailAdmin());
     }
   }
 }

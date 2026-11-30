@@ -19,10 +19,10 @@ import {
   ModuleKey,
   Order,
   Page,
-  Product,
   ProductReview,
   ShopModule,
   ShopType,
+  StorefrontProduct,
 } from '../types';
 import {
   formatCurrency,
@@ -30,18 +30,28 @@ import {
   SHOP_TYPE_LIST,
   SHOP_TYPE_PRESETS,
 } from '../data/seedData';
+import {
+  buildPagePath,
+  getMaxOrderableQty,
+  getProductAvailability,
+  getPublicProductStock,
+  isProductOrderable,
+  resolveStorefrontPage,
+} from '../utils/cms';
 import { ProductImage } from './ProductImage';
 import { PageRenderer } from './PageRenderer';
 
 interface StorefrontViewProps {
   boutique: BoutiqueConfig;
   shopType: ShopType;
-  products: Product[];
+  products: StorefrontProduct[];
   pages: Page[];
+  routeSlug: string | null;
   modules: Record<ModuleKey, ShopModule>;
   reviews: ProductReview[];
   isPersistedStore: boolean;
   onSelectPreviewShopType?: (shopType: ShopType) => void;
+  onNavigate: (path: string) => void;
   onOpenOwnerPortal: () => void;
   onPlaceOrder: (payload: {
     customerName: string;
@@ -68,24 +78,29 @@ export function StorefrontView({
   shopType,
   products,
   pages,
+  routeSlug,
   modules,
   reviews,
   isPersistedStore,
   onSelectPreviewShopType,
+  onNavigate,
   onOpenOwnerPortal,
   onPlaceOrder,
   onSubmitReview,
 }: StorefrontViewProps) {
   const preset = SHOP_TYPE_PRESETS[shopType];
-  const [activePageSlug, setActivePageSlug] = useState<string>('accueil');
-  const activePage = useMemo(() => {
-    return pages.find((p) => p.slug === activePageSlug && p.published) || pages.find((p) => p.isHomepage && p.published) || pages[0];
-  }, [pages, activePageSlug]);
+  const pageResolution = useMemo(
+    () => resolveStorefrontPage(pages, routeSlug),
+    [pages, routeSlug],
+  );
+  const publishedPages = pageResolution.publishedPages;
+  const activePage = pageResolution.page;
+  const isNotFoundPage = Boolean(routeSlug) && pageResolution.isNotFound;
   const [selectedCategory, setSelectedCategory] = useState<string>('Tous');
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<StorefrontProduct | null>(null);
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<{ code: string; pct: number } | null>(null);
   const [promoFeedback, setPromoFeedback] = useState<string | null>(null);
@@ -155,13 +170,14 @@ export function StorefrontView({
 
   const finalTotal = Math.max(0, Number((subtotal - discountAmount).toFixed(2)));
 
-  const handleAddToCart = (product: Product) => {
-    if (!onlineOrderingEnabled || product.stock <= 0) return;
+  const handleAddToCart = (product: StorefrontProduct) => {
+    const maxQty = getMaxOrderableQty(product);
+    if (!onlineOrderingEnabled || maxQty <= 0) return;
     setConfirmedOrder(null);
     setCart((prev) => {
       const existing = prev.find((i) => i.product.id === product.id);
       if (existing) {
-        const nextQty = Math.min(product.stock, existing.quantity + 1);
+        const nextQty = Math.min(maxQty, existing.quantity + 1);
         return prev.map((i) =>
           i.product.id === product.id ? { ...i, quantity: nextQty } : i,
         );
@@ -176,7 +192,8 @@ export function StorefrontView({
       prev
         .map((item) => {
           if (item.product.id !== productId) return item;
-          const nextQty = Math.min(item.product.stock, item.quantity + delta);
+          const maxQty = Math.max(1, getMaxOrderableQty(item.product));
+          const nextQty = Math.min(maxQty, item.quantity + delta);
           return { ...item, quantity: nextQty };
         })
         .filter((item) => item.quantity > 0),
@@ -288,25 +305,31 @@ export function StorefrontView({
     }
   };
 
-  const renderStockLine = (product: Product) => {
+  const renderStockLine = (product: StorefrontProduct) => {
     if (!stockBadgesEnabled) return null;
-    if (product.stock <= 0) {
+    const availability = getProductAvailability(product);
+    const exactStock = getPublicProductStock(product);
+    if (availability === 'out_of_stock') {
       return (
         <span className="text-xs font-medium text-[#DC2626]">
           Rupture de stock
         </span>
       );
     }
-    if (product.stock <= product.lowStockThreshold) {
+    if (availability === 'low_stock') {
       return (
         <span className="text-xs font-medium text-[#D97706] tabular-nums">
-          Dernières pièces · {product.stock} en stock
+          {typeof exactStock === 'number'
+            ? `Dernières pièces · ${exactStock} en stock`
+            : 'Dernières pièces'}
         </span>
       );
     }
     return (
       <span className="text-xs font-medium text-[#16A34A] tabular-nums">
-        En stock · {product.stock} disponibles
+        {typeof exactStock === 'number'
+          ? `En stock · ${exactStock} disponibles`
+          : 'En stock'}
       </span>
     );
   };
@@ -337,32 +360,46 @@ export function StorefrontView({
       <header className="sticky top-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-sm border-b border-[#E6E4DE]">
         <div className="max-w-[1280px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
           <a
-            href="#top"
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate('/');
+            }}
             className="font-serif text-2xl font-semibold tracking-tight text-[#18181B] whitespace-nowrap shrink-0"
           >
             {boutique.name}
           </a>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#52525B]">
-            {pages.filter((p) => p.published).map((pg) => (
-              <button
-                key={pg.id}
-                type="button"
-                onClick={() => setActivePageSlug(pg.slug)}
-                className={`hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  activePage?.id === pg.id ? 'text-[#18181B] font-semibold underline' : ''
-                }`}
-              >
-                {pg.title}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={onOpenOwnerPortal}
-              className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            {publishedPages.map((pg) => {
+              const targetPath = buildPagePath(pg.slug, pg.isHomepage);
+              const isCurrent = !isNotFoundPage && activePage?.id === pg.id;
+              return (
+                <a
+                  key={pg.id}
+                  href={targetPath}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate(targetPath);
+                  }}
+                  className={`hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 ${
+                    isCurrent ? 'text-[#18181B] font-semibold underline' : ''
+                  }`}
+                >
+                  {pg.title}
+                </a>
+              );
+            })}
+            <a
+              href="/admin"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenOwnerPortal();
+              }}
+              className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
               Espace Propriétaire
-            </button>
+            </a>
           </nav>
 
           <div className="flex items-center gap-3 shrink-0">
@@ -387,10 +424,64 @@ export function StorefrontView({
             )}
           </div>
         </div>
+        {publishedPages.length > 1 && (
+          <div className="md:hidden border-t border-[#E6E4DE] px-6 py-2 flex items-center gap-4 overflow-x-auto text-xs font-medium text-[#52525B]">
+            {publishedPages.map((pg) => {
+              const targetPath = buildPagePath(pg.slug, pg.isHomepage);
+              const isCurrent = !isNotFoundPage && activePage?.id === pg.id;
+              return (
+                <a
+                  key={pg.id}
+                  href={targetPath}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate(targetPath);
+                  }}
+                  className={`whitespace-nowrap shrink-0 ${
+                    isCurrent ? 'text-[#18181B] font-semibold underline underline-offset-4' : ''
+                  }`}
+                >
+                  {pg.title}
+                </a>
+              );
+            })}
+          </div>
+        )}
       </header>
 
       <main id="top" className="flex-1">
-        {activePage?.blocks && activePage.blocks.length > 0 ? (
+        {isNotFoundPage ? (
+          <section className="max-w-[720px] mx-auto px-6 py-20">
+            <div className="bg-white border border-[#E6E4DE] rounded-xl p-10 text-center space-y-5">
+              <p className="text-xs font-mono uppercase tracking-wider text-[#71717A]">
+                404 · /{routeSlug}
+              </p>
+              <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#18181B]">
+                {pageResolution.requestedUnpublished
+                  ? 'Cette page est en cours de préparation'
+                  : 'Page introuvable'}
+              </h1>
+              <p className="text-sm text-[#52525B] leading-relaxed">
+                {pageResolution.requestedUnpublished
+                  ? 'Cette page est actuellement en brouillon et n’est pas encore publiée au public.'
+                  : 'L’adresse demandée ne correspond à aucune page publiée sur ce site.'}
+              </p>
+              <div className="pt-2">
+                <a
+                  href="/"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('/');
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] transition-colors"
+                >
+                  Retourner à l’accueil
+                  <ArrowRight className="w-4 h-4" />
+                </a>
+              </div>
+            </div>
+          </section>
+        ) : activePage?.blocks && activePage.blocks.length > 0 ? (
           <div className="space-y-6">
             {!isPersistedStore && onSelectPreviewShopType && (
               <div className="max-w-[1280px] mx-auto px-6 pt-6">
@@ -429,6 +520,10 @@ export function StorefrontView({
               boutique={boutique}
               products={activeProducts}
               reviews={reviews}
+              pageSlug={activePage.slug}
+              onlineOrderingEnabled={onlineOrderingEnabled}
+              stockBadgesEnabled={stockBadgesEnabled}
+              onNavigatePath={onNavigate}
               onAddToCart={handleAddToCart}
               onSelectProduct={setSelectedProduct}
             />
@@ -632,11 +727,11 @@ export function StorefrontView({
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            disabled={product.stock <= 0}
+                            disabled={!isProductOrderable(product)}
                             onClick={() => handleAddToCart(product)}
                             className="flex-1 px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] disabled:bg-[#E4E4E7] disabled:text-[#71717A] disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer"
                           >
-                            {product.stock > 0 ? 'Ajouter au panier' : 'Indisponible'}
+                            {isProductOrderable(product) ? 'Ajouter au panier' : 'Indisponible'}
                           </button>
                           <button
                             type="button"
@@ -757,17 +852,33 @@ export function StorefrontView({
             <span>·</span>
             <span>{boutique.city}</span>
           </div>
-          <div className="flex items-center gap-6">
-            <a href="#collection" className="hover:text-[#18181B]">
-              Catalogue
-            </a>
-            <button
-              type="button"
-              onClick={onOpenOwnerPortal}
-              className="hover:text-[#18181B] cursor-pointer"
+          <div className="flex flex-wrap items-center gap-6">
+            {publishedPages.map((pg) => {
+              const targetPath = buildPagePath(pg.slug, pg.isHomepage);
+              return (
+                <a
+                  key={pg.id}
+                  href={targetPath}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate(targetPath);
+                  }}
+                  className="hover:text-[#18181B]"
+                >
+                  {pg.title}
+                </a>
+              );
+            })}
+            <a
+              href="/admin"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenOwnerPortal();
+              }}
+              className="hover:text-[#18181B]"
             >
               Espace Propriétaire
-            </button>
+            </a>
           </div>
         </div>
       </footer>
@@ -827,14 +938,14 @@ export function StorefrontView({
                   {onlineOrderingEnabled ? (
                     <button
                       type="button"
-                      disabled={selectedProduct.stock <= 0}
+                      disabled={!isProductOrderable(selectedProduct)}
                       onClick={() => {
                         handleAddToCart(selectedProduct);
                         setSelectedProduct(null);
                       }}
                       className="w-full py-3 px-4 text-sm font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] disabled:bg-[#E4E4E7] disabled:text-[#71717A] transition-colors cursor-pointer"
                     >
-                      {selectedProduct.stock > 0
+                      {isProductOrderable(selectedProduct)
                         ? 'Ajouter au panier'
                         : 'Actuellement en rupture'}
                     </button>
@@ -881,9 +992,19 @@ export function StorefrontView({
                           key={rev.id}
                           className="pb-3 border-b border-[#E6E4DE] space-y-1"
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-[#18181B]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-medium text-[#18181B] flex items-center gap-2">
                               {rev.authorName}
+                              {rev.isDemo && (
+                                <span className="text-[10px] font-normal px-1.5 py-0.5 rounded bg-[#F1F0EC] text-[#71717A]">
+                                  Démo
+                                </span>
+                              )}
+                              {rev.verifiedPurchase && (
+                                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#1B4332]/10 text-[#1B4332]">
+                                  Achat vérifié
+                                </span>
+                              )}
                             </span>
                             <span className="inline-flex items-center gap-1 text-xs font-mono text-[#9A6B2F]">
                               <Star className="w-3.5 h-3.5 fill-[#9A6B2F]" />
@@ -1064,7 +1185,7 @@ export function StorefrontView({
                             </span>
                             <button
                               type="button"
-                              disabled={item.quantity >= item.product.stock}
+                              disabled={item.quantity >= Math.max(1, getMaxOrderableQty(item.product))}
                               onClick={() => handleUpdateQty(item.product.id, 1)}
                               className="p-1.5 text-[#52525B] hover:text-[#18181B] disabled:opacity-40"
                               aria-label="Augmenter la quantité"

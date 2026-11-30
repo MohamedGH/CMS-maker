@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -34,6 +34,7 @@ import {
   Page,
   Product,
   ProductReview,
+  PublicProduct,
   SaleRecord,
   ShopModule,
   ShopType,
@@ -41,14 +42,27 @@ import {
 } from './types';
 import {
   applyShopTypePresetToExistingStore,
+  buildPreviewPagesForPreset,
   DEFAULT_SHOP_TYPE,
   getModuleMap,
+  migrateExistingStoreData,
+  PresetSwitchResult,
   PREVIEW_MODULES,
+  removeDemoDataFromStore,
   sanitizeId,
   sanitizeText,
   seedInitialWorkspaceData,
   SHOP_TYPE_PRESETS,
 } from './data/seedData';
+import {
+  computeStockAvailability,
+  isSlugUnique,
+  makeUniqueSlug,
+  parseAppRoute,
+  sanitizeSafeUrl,
+  sanitizeSlug,
+  toPublicProduct,
+} from './utils/cms';
 import { StorefrontView } from './components/StorefrontView';
 import { OwnerDashboard } from './components/OwnerDashboard';
 
@@ -58,21 +72,51 @@ function makeDocId(prefix: string): string {
 }
 
 export default function App() {
-  const [view, setView] = useState<'storefront' | 'owner'>('storefront');
+  const [currentPath, setCurrentPath] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.location.pathname || '/' : '/',
+  );
   const [previewShopType, setPreviewShopType] = useState<ShopType>(DEFAULT_SHOP_TYPE);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
   const [boutiqueDoc, setBoutiqueDoc] = useState<BoutiqueConfig | null>(null);
-  const [productsDoc, setProductsDoc] = useState<Product[]>([]);
-  const [pagesDoc, setPagesDoc] = useState<Page[]>([]);
+  const [publicProductsDoc, setPublicProductsDoc] = useState<PublicProduct[]>([]);
+  const [publishedPagesDoc, setPublishedPagesDoc] = useState<Page[]>([]);
   const [modulesDoc, setModulesDoc] = useState<ShopModule[]>([]);
   const [reviewsDoc, setReviewsDoc] = useState<ProductReview[]>([]);
   const [localPreviewReviews, setLocalPreviewReviews] = useState<ProductReview[]>([]);
 
+  // Owner-only state (never subscribed by anonymous visitors)
+  const [ownerProductsDoc, setOwnerProductsDoc] = useState<Product[]>([]);
+  const [ownerPagesDoc, setOwnerPagesDoc] = useState<Page[]>([]);
   const [ordersDoc, setOrdersDoc] = useState<Order[]>([]);
   const [stockMovementsDoc, setStockMovementsDoc] = useState<StockMovement[]>([]);
   const [salesRecordsDoc, setSalesRecordsDoc] = useState<SaleRecord[]>([]);
+
+  const [ownerStreamsReady, setOwnerStreamsReady] = useState(false);
+  const migratedForUidRef = useRef<string | null>(null);
+
+  // Real History API URL navigation
+  useEffect(() => {
+    const onPopState = () => {
+      setCurrentPath(window.location.pathname || '/');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateTo = useCallback((path: string) => {
+    const normalized = path.startsWith('/') ? path : `/${path}`;
+    if (typeof window !== 'undefined' && window.location.pathname !== normalized) {
+      window.history.pushState({}, '', normalized);
+    }
+    setCurrentPath(normalized);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, []);
+
+  const parsedRoute = useMemo(() => parseAppRoute(currentPath), [currentPath]);
 
   // 1. Auth State Listener
   useEffect(() => {
@@ -83,7 +127,7 @@ export default function App() {
     return unsub;
   }, []);
 
-  // 2. Public Storefront Listeners (Boutique, Products, Pages, Modules, Reviews)
+  // 2. Public Storefront Listeners (Strict public projections only: published pages & active public_products)
   useEffect(() => {
     const unsubBoutique = onSnapshot(
       doc(db, 'boutiques', 'main'),
@@ -100,26 +144,35 @@ export default function App() {
       (error) => handleFirestoreError(error, OperationType.GET, 'boutiques/main'),
     );
 
-    const unsubProducts = onSnapshot(
-      collection(db, 'products'),
+    const publicProductsQuery = query(
+      collection(db, 'public_products'),
+      where('active', '==', true),
+    );
+    const unsubPublicProducts = onSnapshot(
+      publicProductsQuery,
       (snap) => {
         const list = snap.docs.map((d) => ({
           id: d.id,
-          ...(d.data() as Omit<Product, 'id'>),
+          ...(d.data() as Omit<PublicProduct, 'id'>),
         }));
-        setProductsDoc(list);
+        setPublicProductsDoc(list);
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'products'),
+      (error) =>
+        handleFirestoreError(error, OperationType.LIST, 'public_products'),
     );
 
-    const unsubPages = onSnapshot(
+    const publishedPagesQuery = query(
       collection(db, 'pages'),
+      where('published', '==', true),
+    );
+    const unsubPublishedPages = onSnapshot(
+      publishedPagesQuery,
       (snap) => {
         const list = snap.docs.map((d) => ({
           id: d.id,
           ...(d.data() as Omit<Page, 'id'>),
         }));
-        setPagesDoc(list);
+        setPublishedPagesDoc(list);
       },
       (error) => handleFirestoreError(error, OperationType.LIST, 'pages'),
     );
@@ -150,8 +203,8 @@ export default function App() {
 
     return () => {
       unsubBoutique();
-      unsubProducts();
-      unsubPages();
+      unsubPublicProducts();
+      unsubPublishedPages();
       unsubModules();
       unsubReviews();
     };
@@ -162,14 +215,34 @@ export default function App() {
     Boolean(user?.emailVerified) &&
     user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
 
-  // 3. Owner-Only Protected Listeners (Orders PII, Stock Movements, Sales Records)
+  // 3. Owner-Only Protected Listeners (Private Products, All Pages incl. Drafts, Orders PII, Stock Movements, Sales Records)
   useEffect(() => {
     if (!authReady || !user || !user.emailVerified || !isPersistedStore) {
+      setOwnerProductsDoc([]);
+      setOwnerPagesDoc([]);
       setOrdersDoc([]);
       setStockMovementsDoc([]);
       setSalesRecordsDoc([]);
+      setOwnerStreamsReady(false);
+      migratedForUidRef.current = null;
       return;
     }
+
+    let productsLoaded = false;
+    let pagesLoaded = false;
+    const markReady = () => {
+      if (productsLoaded && pagesLoaded) {
+        setOwnerStreamsReady(true);
+      }
+    };
+
+    const productsQuery = isAdminEmail
+      ? collection(db, 'products')
+      : query(collection(db, 'products'), where('ownerUid', '==', user.uid));
+
+    const pagesQuery = isAdminEmail
+      ? collection(db, 'pages')
+      : query(collection(db, 'pages'), where('ownerUid', '==', user.uid));
 
     const ordersQuery = isAdminEmail
       ? collection(db, 'orders')
@@ -182,6 +255,34 @@ export default function App() {
     const salesQuery = isAdminEmail
       ? collection(db, 'sales_records')
       : query(collection(db, 'sales_records'), where('ownerUid', '==', user.uid));
+
+    const unsubOwnerProducts = onSnapshot(
+      productsQuery,
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Product, 'id'>),
+        }));
+        setOwnerProductsDoc(list);
+        productsLoaded = true;
+        markReady();
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'products'),
+    );
+
+    const unsubOwnerPages = onSnapshot(
+      pagesQuery,
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Page, 'id'>),
+        }));
+        setOwnerPagesDoc(list);
+        pagesLoaded = true;
+        markReady();
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'pages'),
+    );
 
     const unsubOrders = onSnapshot(
       ordersQuery,
@@ -224,6 +325,8 @@ export default function App() {
     );
 
     return () => {
+      unsubOwnerProducts();
+      unsubOwnerPages();
       unsubOrders();
       unsubMovements();
       unsubSales();
@@ -240,7 +343,7 @@ export default function App() {
     ...activePreset.boutique,
     ownerUid: 'preview-owner',
   };
-  const activeProducts = isPersistedStore ? productsDoc : activePreset.products;
+
   const activeModuleList = isPersistedStore
     ? modulesDoc.length > 0
       ? modulesDoc
@@ -260,9 +363,85 @@ export default function App() {
     () => getModuleMap(activeModuleList),
     [activeModuleList],
   );
+  const stockBadgesEnabled = moduleMap.stock_badges?.enabled ?? true;
+
+  // Idempotent non-destructive migration when owner opens an existing persisted store
+  useEffect(() => {
+    if (
+      !ownerStreamsReady ||
+      !user ||
+      !user.emailVerified ||
+      !isPersistedStore ||
+      !boutiqueDoc
+    ) {
+      return;
+    }
+    const isAuthorizedOwner =
+      boutiqueDoc.ownerUid === user.uid || isAdminEmail;
+    if (!isAuthorizedOwner) return;
+    if (migratedForUidRef.current === user.uid) return;
+    migratedForUidRef.current = user.uid;
+
+    const pubIds = new Set(publicProductsDoc.map((p) => p.id));
+    void migrateExistingStoreData({
+      ownerUid: boutiqueDoc.ownerUid,
+      shopType: activeShopType,
+      products: ownerProductsDoc,
+      publicProductIds: pubIds,
+      pages: ownerPagesDoc,
+      exposeExactStock: stockBadgesEnabled,
+    }).catch((err) => {
+      console.warn('Non-destructive migration skipped or failed:', err);
+    });
+  }, [
+    ownerStreamsReady,
+    user,
+    isPersistedStore,
+    boutiqueDoc,
+    isAdminEmail,
+    publicProductsDoc,
+    ownerProductsDoc,
+    ownerPagesDoc,
+    activeShopType,
+    stockBadgesEnabled,
+  ]);
+
+  const previewPages = useMemo(
+    () => buildPreviewPagesForPreset(activeShopType),
+    [activeShopType],
+  );
+
+  const activeStorefrontProducts: PublicProduct[] = useMemo(() => {
+    if (isPersistedStore) {
+      return publicProductsDoc;
+    }
+    return activePreset.products.map((p) =>
+      toPublicProduct(p, stockBadgesEnabled),
+    );
+  }, [isPersistedStore, publicProductsDoc, activePreset.products, stockBadgesEnabled]);
+
+  const activeOwnerProducts: Product[] = isPersistedStore
+    ? ownerProductsDoc
+    : activePreset.products;
+
+  const activeStorefrontPages: Page[] = isPersistedStore
+    ? publishedPagesDoc
+    : previewPages;
+
+  const activeOwnerPages: Page[] = isPersistedStore
+    ? ownerPagesDoc
+    : previewPages;
+
   const activeReviews = isPersistedStore
     ? reviewsDoc
-    : [activePreset.previewReview, ...localPreviewReviews];
+    : [
+        {
+          ...activePreset.previewReview,
+          isDemo: true,
+          verifiedPurchase: false,
+        },
+        ...localPreviewReviews,
+      ];
 
   const handleSignInGoogle = async () => {
     await signInWithPopup(auth, googleProvider);
@@ -277,17 +456,52 @@ export default function App() {
     await seedInitialWorkspaceData(user.uid, shopType);
   };
 
-  const handleApplyShopTypePreset = async (shopType: ShopType) => {
-    if (!user) return;
+  const handleApplyShopTypePreset = async (
+    shopType: ShopType,
+    options?: { importDemoCatalog?: boolean },
+  ): Promise<PresetSwitchResult> => {
+    if (!user) {
+      return {
+        importedProductsCount: 0,
+        preservedPagesCount: 0,
+        preservedProductsCount: 0,
+      };
+    }
     const ownerUid = boutiqueDoc?.ownerUid || user.uid;
-    await applyShopTypePresetToExistingStore({
+    return applyShopTypePresetToExistingStore({
       ownerUid,
       shopType,
-      existingProducts: productsDoc,
-      existingPages: pagesDoc,
+      existingProducts: ownerProductsDoc,
+      existingPages: ownerPagesDoc,
+      existingModules: modulesDoc,
+      importDemoCatalog: options?.importDemoCatalog ?? false,
+      exposeExactStock: stockBadgesEnabled,
+    });
+  };
+
+  const handleRemoveDemoData = async () => {
+    if (!user) {
+      return { removedProducts: 0, removedSales: 0, removedMovements: 0 };
+    }
+    return removeDemoDataFromStore({
+      existingProducts: ownerProductsDoc,
       existingSales: salesRecordsDoc,
       existingMovements: stockMovementsDoc,
-      isAdmin: isAdminEmail,
+    });
+  };
+
+  const handleRunMigration = async () => {
+    if (!user || !boutiqueDoc) {
+      return { syncedPublicProducts: 0, updatedPages: 0, createdHomepage: false };
+    }
+    const pubIds = new Set(publicProductsDoc.map((p) => p.id));
+    return migrateExistingStoreData({
+      ownerUid: boutiqueDoc.ownerUid,
+      shopType: activeShopType,
+      products: ownerProductsDoc,
+      publicProductIds: pubIds,
+      pages: ownerPagesDoc,
+      exposeExactStock: stockBadgesEnabled,
     });
   };
 
@@ -298,27 +512,139 @@ export default function App() {
     if (!user) return;
     const ownerUid = boutiqueDoc?.ownerUid || user.uid;
     const pageId = existingId || makeDocId('page');
-    try {
-      await setDoc(
-        doc(db, 'pages', pageId),
-        {
-          ownerUid,
-          title: sanitizeText(payload.title, 80),
-          slug: sanitizeId(payload.slug, 60),
-          isHomepage: Boolean(payload.isHomepage),
-          published: Boolean(payload.published),
-          order: Number(payload.order) || 0,
-          blocks: payload.blocks || [],
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
+    const cleanSlug = sanitizeSlug(payload.slug || payload.title, 60);
+
+    if (!isSlugUnique(ownerPagesDoc, cleanSlug, existingId)) {
+      throw new Error(
+        `Le slug URL « /${cleanSlug} » est déjà utilisé par une autre page.`,
       );
+    }
+
+    const sanitizedBlocks = (payload.blocks || []).map((b) => ({
+      ...b,
+      ...(b.imageUrl !== undefined
+        ? { imageUrl: sanitizeSafeUrl(b.imageUrl, '') }
+        : {}),
+      ...(b.secondaryImageUrl !== undefined
+        ? { secondaryImageUrl: sanitizeSafeUrl(b.secondaryImageUrl, '') }
+        : {}),
+      ...(b.buttonUrl !== undefined
+        ? { buttonUrl: sanitizeSafeUrl(b.buttonUrl, '#collection') }
+        : {}),
+    }));
+
+    const batch = writeBatch(db);
+
+    if (payload.isHomepage) {
+      for (const other of ownerPagesDoc) {
+        if (other.id !== pageId && other.isHomepage) {
+          batch.update(doc(db, 'pages', other.id), {
+            isHomepage: false,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    }
+
+    batch.set(
+      doc(db, 'pages', pageId),
+      {
+        ownerUid,
+        siteId: payload.siteId || 'main',
+        title: sanitizeText(payload.title, 100) || 'Nouvelle Page',
+        slug: cleanSlug,
+        isHomepage: Boolean(payload.isHomepage),
+        published: Boolean(payload.published),
+        order: Math.max(0, Math.min(1000, Math.round(Number(payload.order) || 0))),
+        blocks: sanitizedBlocks,
+        ...(payload.isDemo !== undefined ? { isDemo: payload.isDemo } : {}),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+
+    try {
+      await batch.commit();
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `pages/${pageId}`);
     }
   };
 
+  const handleSetHomepage = async (pageId: string) => {
+    if (!user) return;
+    const target = ownerPagesDoc.find((p) => p.id === pageId);
+    if (!target) return;
+
+    const batch = writeBatch(db);
+    for (const pg of ownerPagesDoc) {
+      if (pg.id === pageId) {
+        batch.update(doc(db, 'pages', pg.id), {
+          isHomepage: true,
+          published: true,
+          updatedAt: serverTimestamp(),
+        });
+      } else if (pg.isHomepage) {
+        batch.update(doc(db, 'pages', pg.id), {
+          isHomepage: false,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `pages/${pageId}`);
+    }
+  };
+
+  const handleDuplicatePage = async (sourcePage: Page): Promise<string> => {
+    if (!user) return sourcePage.id;
+    const ownerUid = boutiqueDoc?.ownerUid || user.uid;
+    const newPageId = makeDocId('page');
+    const uniqueSlug = makeUniqueSlug(ownerPagesDoc, `${sourcePage.slug}-copie`);
+    const maxOrder = ownerPagesDoc.reduce(
+      (max, p) => Math.max(max, Number(p.order) || 0),
+      0,
+    );
+
+    const clonedBlocks = (sourcePage.blocks || []).map((blk, bIdx) => ({
+      ...blk,
+      id: `blk_${Date.now()}_${bIdx}_${Math.random().toString(36).slice(2, 5)}`,
+      items: blk.items
+        ? blk.items.map((it, iIdx) => ({
+            ...it,
+            id: `it_${Date.now()}_${bIdx}_${iIdx}`,
+          }))
+        : undefined,
+    }));
+
+    try {
+      await setDoc(doc(db, 'pages', newPageId), {
+        ownerUid,
+        siteId: sourcePage.siteId || 'main',
+        title: sanitizeText(`${sourcePage.title} (Copie)`, 100),
+        slug: uniqueSlug,
+        isHomepage: false,
+        published: false,
+        order: Math.min(1000, maxOrder + 1),
+        blocks: clonedBlocks,
+        isDemo: false,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `pages/${newPageId}`);
+    }
+    return newPageId;
+  };
+
   const handleDeletePage = async (pageId: string) => {
+    const target = ownerPagesDoc.find((p) => p.id === pageId);
+    if (target?.isHomepage) {
+      throw new Error(
+        'Impossible de supprimer la page d’accueil active. Définissez d’abord une autre page comme accueil.',
+      );
+    }
     try {
       await deleteDoc(doc(db, 'pages', pageId));
     } catch (error) {
@@ -352,59 +678,103 @@ export default function App() {
   ) => {
     if (!user) return;
     const ownerUid = boutiqueDoc?.ownerUid || user.uid;
-    if (existingId) {
-      try {
-        await updateDoc(doc(db, 'products', existingId), {
-          name: payload.name,
-          sku: payload.sku,
-          category: payload.category,
-          description: payload.description,
-          price: payload.price,
-          costPrice: payload.costPrice,
-          stock: payload.stock,
-          lowStockThreshold: payload.lowStockThreshold,
-          imageUrl: payload.imageUrl,
-          active: payload.active,
-          featured: payload.featured,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        handleFirestoreError(
-          error,
-          OperationType.UPDATE,
-          `products/${existingId}`,
-        );
-      }
-      return;
-    }
+    const safeImageUrl = sanitizeSafeUrl(payload.imageUrl, '');
+    const productId = existingId || makeDocId('prod');
+    const batch = writeBatch(db);
 
-    const newId = makeDocId('prod');
-    try {
-      await setDoc(doc(db, 'products', newId), {
+    const existingProd = existingId
+      ? ownerProductsDoc.find((p) => p.id === existingId)
+      : undefined;
+
+    const fullProd: Product = {
+      id: productId,
+      ownerUid,
+      name: payload.name,
+      sku: payload.sku,
+      category: payload.category,
+      description: payload.description,
+      price: payload.price,
+      costPrice: payload.costPrice,
+      stock: payload.stock,
+      lowStockThreshold: payload.lowStockThreshold,
+      imageUrl: safeImageUrl,
+      active: payload.active,
+      featured: payload.featured,
+      salesCount: existingProd?.salesCount ?? 0,
+      isDemo: payload.isDemo ?? false,
+    };
+
+    if (existingId) {
+      batch.update(doc(db, 'products', existingId), {
+        name: fullProd.name,
+        sku: fullProd.sku,
+        category: fullProd.category,
+        description: fullProd.description,
+        price: fullProd.price,
+        costPrice: fullProd.costPrice,
+        stock: fullProd.stock,
+        lowStockThreshold: fullProd.lowStockThreshold,
+        imageUrl: fullProd.imageUrl,
+        active: fullProd.active,
+        featured: fullProd.featured,
+        isDemo: fullProd.isDemo,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(doc(db, 'products', productId), {
         ownerUid,
-        name: payload.name,
-        sku: payload.sku,
-        category: payload.category,
-        description: payload.description,
-        price: payload.price,
-        costPrice: payload.costPrice,
-        stock: payload.stock,
-        lowStockThreshold: payload.lowStockThreshold,
-        imageUrl: payload.imageUrl,
-        active: payload.active,
-        featured: payload.featured,
+        name: fullProd.name,
+        sku: fullProd.sku,
+        category: fullProd.category,
+        description: fullProd.description,
+        price: fullProd.price,
+        costPrice: fullProd.costPrice,
+        stock: fullProd.stock,
+        lowStockThreshold: fullProd.lowStockThreshold,
+        imageUrl: fullProd.imageUrl,
+        active: fullProd.active,
+        featured: fullProd.featured,
         salesCount: 0,
+        isDemo: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    }
+
+    const pub = toPublicProduct(fullProd, stockBadgesEnabled);
+    batch.set(doc(db, 'public_products', productId), {
+      ownerUid: pub.ownerUid,
+      name: pub.name,
+      sku: pub.sku,
+      category: pub.category,
+      description: pub.description,
+      price: pub.price,
+      availability: pub.availability,
+      publicStock: pub.publicStock,
+      imageUrl: pub.imageUrl,
+      active: pub.active,
+      featured: pub.featured,
+      isDemo: fullProd.isDemo,
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `products/${newId}`);
+      handleFirestoreError(
+        error,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        `products/${productId}`,
+      );
     }
   };
 
   const handleDeleteProduct = async (productId: string) => {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'products', productId));
+    batch.delete(doc(db, 'public_products', productId));
     try {
-      await deleteDoc(doc(db, 'products', productId));
+      await batch.commit();
     } catch (error) {
       handleFirestoreError(
         error,
@@ -440,6 +810,25 @@ export default function App() {
       updatedAt: serverTimestamp(),
     });
 
+    batch.set(
+      doc(db, 'public_products', product.id),
+      {
+        ownerUid: product.ownerUid || ownerUid,
+        name: product.name,
+        sku: product.sku,
+        category: product.category,
+        description: product.description,
+        price: product.price,
+        availability: computeStockAvailability(nextStock, product.lowStockThreshold),
+        publicStock: stockBadgesEnabled ? nextStock : null,
+        imageUrl: product.imageUrl,
+        active: product.active,
+        featured: product.featured,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+
     const movId = makeDocId('mov');
     batch.set(doc(db, 'stock_movements', movId), {
       ownerUid,
@@ -449,6 +838,7 @@ export default function App() {
       previousStock: product.stock,
       newStock: nextStock,
       reason: sanitizeText(reason, 120),
+      isDemo: false,
       createdAt: serverTimestamp(),
     });
 
@@ -471,6 +861,7 @@ export default function App() {
         margin,
         channel: 'in_store',
         dateKey: new Date().toISOString().slice(0, 10),
+        isDemo: false,
         createdAt: serverTimestamp(),
       });
     }
@@ -510,7 +901,7 @@ export default function App() {
       category: sanitizeText(ci.product.category, 60),
       quantity: ci.quantity,
       unitPrice: ci.product.price,
-      unitCost: ci.product.costPrice,
+      unitCost: 0,
     }));
     const itemCount = items.reduce((s, i) => s + i.quantity, 0);
     const itemsSummary = sanitizeText(
@@ -587,7 +978,9 @@ export default function App() {
         order.subtotal > 0 ? order.total / order.subtotal : 1;
 
       for (const item of order.items) {
-        const prod = productsDoc.find((p) => p.id === item.productId);
+        const prod = ownerProductsDoc.find((p) => p.id === item.productId);
+        const resolvedUnitCost = prod?.costPrice ?? item.unitCost ?? 0;
+
         if (prod) {
           const nextStock = Math.max(0, prod.stock - item.quantity);
           batch.update(doc(db, 'products', prod.id), {
@@ -595,6 +988,28 @@ export default function App() {
             salesCount: prod.salesCount + item.quantity,
             updatedAt: serverTimestamp(),
           });
+
+          batch.set(
+            doc(db, 'public_products', prod.id),
+            {
+              ownerUid: prod.ownerUid || ownerUid,
+              name: prod.name,
+              sku: prod.sku,
+              category: prod.category,
+              description: prod.description,
+              price: prod.price,
+              availability: computeStockAvailability(
+                nextStock,
+                prod.lowStockThreshold,
+              ),
+              publicStock: stockBadgesEnabled ? nextStock : null,
+              imageUrl: prod.imageUrl,
+              active: prod.active,
+              featured: prod.featured,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true },
+          );
 
           const movId = makeDocId('mov');
           batch.set(doc(db, 'stock_movements', movId), {
@@ -605,6 +1020,7 @@ export default function App() {
             previousStock: prod.stock,
             newStock: nextStock,
             reason: sanitizeText(`Commande ${order.orderNumber}`, 120),
+            isDemo: false,
             createdAt: serverTimestamp(),
           });
         }
@@ -614,7 +1030,7 @@ export default function App() {
           (item.unitPrice * item.quantity * discountRatio).toFixed(2),
         );
         const margin = Number(
-          (revenue - item.unitCost * item.quantity).toFixed(2),
+          (revenue - resolvedUnitCost * item.quantity).toFixed(2),
         );
         batch.set(doc(db, 'sales_records', saleId), {
           ownerUid,
@@ -624,12 +1040,13 @@ export default function App() {
           category: sanitizeText(item.category, 60),
           quantity: item.quantity,
           unitPrice: item.unitPrice,
-          unitCost: item.unitCost,
+          unitCost: resolvedUnitCost,
           revenue,
           margin,
           channel:
             order.deliveryMode === 'click_collect' ? 'click_collect' : 'online',
           dateKey,
+          isDemo: false,
           createdAt: serverTimestamp(),
         });
       }
@@ -643,11 +1060,39 @@ export default function App() {
   };
 
   const handleToggleModule = async (mod: ShopModule, enabled: boolean) => {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'modules', mod.id), {
+      enabled,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (mod.key === 'stock_badges' && isPersistedStore) {
+      for (const prod of ownerProductsDoc) {
+        const pub = toPublicProduct(prod, enabled);
+        batch.set(
+          doc(db, 'public_products', prod.id),
+          {
+            ownerUid: pub.ownerUid,
+            name: pub.name,
+            sku: pub.sku,
+            category: pub.category,
+            description: pub.description,
+            price: pub.price,
+            availability: pub.availability,
+            publicStock: pub.publicStock,
+            imageUrl: pub.imageUrl,
+            active: pub.active,
+            featured: pub.featured,
+            ...(prod.isDemo !== undefined ? { isDemo: prod.isDemo } : {}),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true },
+        );
+      }
+    }
+
     try {
-      await updateDoc(doc(db, 'modules', mod.id), {
-        enabled,
-        updatedAt: serverTimestamp(),
-      });
+      await batch.commit();
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `modules/${mod.id}`);
     }
@@ -683,7 +1128,10 @@ export default function App() {
   }) => {
     const revId = makeDocId('rev');
     if (!isPersistedStore) {
-      setLocalPreviewReviews((prev) => [{ id: revId, ...payload }, ...prev]);
+      setLocalPreviewReviews((prev) => [
+        { id: revId, ...payload, verifiedPurchase: false, isDemo: false },
+        ...prev,
+      ]);
       return;
     }
 
@@ -693,6 +1141,8 @@ export default function App() {
         authorName: sanitizeText(payload.authorName, 80),
         rating: Math.min(5, Math.max(1, Math.round(payload.rating))),
         comment: sanitizeText(payload.comment, 500),
+        verifiedPurchase: false,
+        isDemo: false,
         createdAt: serverTimestamp(),
       });
     } catch (error) {
@@ -700,7 +1150,7 @@ export default function App() {
     }
   };
 
-  if (view === 'owner') {
+  if (parsedRoute.mode === 'owner') {
     return (
       <OwnerDashboard
         user={user}
@@ -708,22 +1158,28 @@ export default function App() {
         isPersistedStore={isPersistedStore}
         activeShopType={activeShopType}
         boutique={activeBoutique}
-        products={activeProducts}
-        pages={pagesDoc}
+        products={activeOwnerProducts}
+        pages={activeOwnerPages}
         modules={moduleMap}
         moduleList={activeModuleList}
         orders={ordersDoc}
         stockMovements={stockMovementsDoc}
         salesRecords={salesRecordsDoc}
+        reviews={activeReviews}
         onSignInGoogle={handleSignInGoogle}
         onSignOut={handleSignOut}
         onInitializeStore={handleInitializeStore}
         onApplyShopTypePreset={handleApplyShopTypePreset}
-        onReturnToStorefront={() => setView('storefront')}
+        onRemoveDemoData={handleRemoveDemoData}
+        onRunMigration={handleRunMigration}
+        onReturnToStorefront={() => navigateTo('/')}
+        onOpenPageInStorefront={(path) => navigateTo(path)}
         onUpdateBoutique={handleUpdateBoutique}
         onSaveProduct={handleSaveProduct}
         onDeleteProduct={handleDeleteProduct}
         onSavePage={handleSavePage}
+        onSetHomepage={handleSetHomepage}
+        onDuplicatePage={handleDuplicatePage}
         onDeletePage={handleDeletePage}
         onAdjustStock={handleAdjustStock}
         onUpdateOrderStatus={handleUpdateOrderStatus}
@@ -737,13 +1193,15 @@ export default function App() {
     <StorefrontView
       boutique={activeBoutique}
       shopType={activeShopType}
-      products={activeProducts}
-      pages={pagesDoc}
+      products={activeStorefrontProducts}
+      pages={activeStorefrontPages}
+      routeSlug={parsedRoute.pageSlug}
       modules={moduleMap}
       reviews={activeReviews}
       isPersistedStore={isPersistedStore}
       onSelectPreviewShopType={setPreviewShopType}
-      onOpenOwnerPortal={() => setView('owner')}
+      onNavigate={navigateTo}
+      onOpenOwnerPortal={() => navigateTo('/admin')}
       onPlaceOrder={handlePlaceOrder}
       onSubmitReview={handleSubmitReview}
     />

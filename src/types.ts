@@ -53,6 +53,13 @@ export interface BlockItem {
   answer?: string;
 }
 
+export interface BlockSettings {
+  onlyFeatured?: boolean;
+  categoryFilter?: string;
+  maxItems?: number;
+  showStockBadges?: boolean;
+}
+
 export interface PageBlock {
   id: string;
   type: BlockType;
@@ -64,18 +71,20 @@ export interface PageBlock {
   buttonText?: string;
   buttonUrl?: string;
   items?: BlockItem[];
-  settings?: Record<string, any>;
+  settings?: BlockSettings;
 }
 
 export interface Page {
   id: string;
   ownerUid: string;
+  siteId?: string;
   title: string;
   slug: string;
   isHomepage: boolean;
   published: boolean;
   order: number;
   blocks: PageBlock[];
+  isDemo?: boolean;
   updatedAt?: unknown;
 }
 
@@ -112,9 +121,31 @@ export interface Product {
   active: boolean;
   featured: boolean;
   salesCount: number;
+  isDemo?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+export type StockAvailability = 'in_stock' | 'low_stock' | 'out_of_stock';
+
+export interface PublicProduct {
+  id: string;
+  ownerUid: string;
+  name: string;
+  sku: string;
+  category: string;
+  description: string;
+  price: number;
+  availability: StockAvailability;
+  publicStock: number | null;
+  imageUrl: string;
+  active: boolean;
+  featured: boolean;
+  isDemo?: boolean;
+  updatedAt?: unknown;
+}
+
+export type StorefrontProduct = Product | PublicProduct;
 
 export interface ShopModule {
   id: string;
@@ -138,7 +169,7 @@ export interface OrderItem {
   category: string;
   quantity: number;
   unitPrice: number;
-  unitCost: number;
+  unitCost?: number;
 }
 
 export interface Order {
@@ -171,6 +202,7 @@ export interface StockMovement {
   previousStock: number;
   newStock: number;
   reason: string;
+  isDemo?: boolean;
   createdAt?: unknown;
 }
 
@@ -188,6 +220,7 @@ export interface SaleRecord {
   margin: number;
   channel: SalesChannel;
   dateKey: string;
+  isDemo?: boolean;
   createdAt?: unknown;
 }
 
@@ -197,10 +230,31 @@ export interface ProductReview {
   authorName: string;
   rating: number;
   comment: string;
+  verifiedPurchase?: boolean;
+  isDemo?: boolean;
   createdAt?: unknown;
 }
 
 export interface CartItem {
-  product: Product;
+  product: StorefrontProduct;
   quantity: number;
+}
+
+export interface ContactMessagePayload {
+  name: string;
+  email: string;
+  message: string;
+  siteId?: string;
+  boutiqueName?: string;
+  pageSlug?: string;
+  website?: string;
+  formStartedAt?: number;
+}
+
+export interface ContactSubmissionResponse {
+  ok: boolean;
+  id?: string;
+  message?: string;
+  error?: string;
+  code?: string;
 }

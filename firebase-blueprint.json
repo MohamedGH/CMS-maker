@@ -17,7 +17,7 @@
     },
     "Product": {
       "title": "Product",
-      "description": "Article exposé en boutique vitrine avec prix, coût unitaire et niveau de stock.",
+      "description": "Article privé propriétaire incluant prix d'achat, stock exact, seuil d'alerte et volume de ventes.",
       "type": "object",
       "properties": {
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -33,6 +33,7 @@
         "active": { "type": "boolean" },
         "featured": { "type": "boolean" },
         "salesCount": { "type": "integer" },
+        "isDemo": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -40,6 +41,31 @@
         "ownerUid", "name", "sku", "category", "description",
         "price", "costPrice", "stock", "lowStockThreshold",
         "imageUrl", "active", "featured", "salesCount", "createdAt", "updatedAt"
+      ]
+    },
+    "PublicProduct": {
+      "title": "PublicProduct",
+      "description": "Projection publique vitrine sans coût d'achat, seuil interne ni volume des ventes.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "sku": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "price": { "type": "number" },
+        "availability": { "type": "string", "enum": ["in_stock", "low_stock", "out_of_stock"] },
+        "publicStock": { "type": ["integer", "null"] },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "name", "sku", "category", "description",
+        "price", "availability", "publicStock",
+        "imageUrl", "active", "featured", "updatedAt"
       ]
     },
     "ShopModule": {
@@ -103,6 +129,7 @@
         "previousStock": { "type": "integer" },
         "newStock": { "type": "integer" },
         "reason": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "isDemo": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerUid", "productId", "productName", "delta", "previousStock", "newStock", "reason", "createdAt"]
@@ -124,6 +151,7 @@
         "margin": { "type": "number" },
         "channel": { "type": "string", "enum": ["online", "click_collect", "in_store"] },
         "dateKey": { "type": "string", "minLength": 10, "maxLength": 16 },
+        "isDemo": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -141,25 +169,29 @@
         "authorName": { "type": "string", "minLength": 2, "maxLength": 80 },
         "rating": { "type": "integer" },
         "comment": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "verifiedPurchase": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["productId", "authorName", "rating", "comment", "createdAt"]
     },
     "Page": {
       "title": "Page",
-      "description": "Page personnalisable du site web composée de blocs.",
+      "description": "Page personnalisable du site web composée de blocs, rattachée à un siteId.",
       "type": "object",
       "properties": {
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "title": { "type": "string", "minLength": 2, "maxLength": 100 },
-        "slug": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[a-z0-9_\\-]+$" },
         "isHomepage": { "type": "boolean" },
         "published": { "type": "boolean" },
         "order": { "type": "integer" },
         "blocks": { "type": "array" },
+        "isDemo": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["ownerUid", "title", "slug", "isHomepage", "published", "order", "blocks", "updatedAt"]
+      "required": ["ownerUid", "siteId", "title", "slug", "isHomepage", "published", "order", "blocks", "updatedAt"]
     }
   },
   "firestore": {
@@ -169,7 +201,11 @@
     },
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
-      "description": "Catalogue des articles de la vitrine."
+      "description": "Catalogue privé propriétaire (coûts, stocks exacts, seuils et compteurs internes)."
+    },
+    "/public_products/{productId}": {
+      "schema": { "$ref": "#/entities/PublicProduct" },
+      "description": "Projection vitrine publique des articles actifs sans données commerciales confidentielles."
     },
     "/modules/{moduleId}": {
       "schema": { "$ref": "#/entities/ShopModule" },
@@ -193,7 +229,7 @@
     },
     "/pages/{pageId}": {
       "schema": { "$ref": "#/entities/Page" },
-      "description": "Pages personnalisables du site."
+      "description": "Pages CMS du site (brouillons privés au propriétaire du site, publiées lisibles publiquement)."
     }
   }
 }

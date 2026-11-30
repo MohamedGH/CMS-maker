@@ -18,6 +18,7 @@ import {
   ShopType,
   StockMovement,
 } from '../types';
+import { sanitizeSlug, toPublicProduct } from '../utils/cms';
 
 export interface StudioImageOption {
   label: string;
@@ -954,6 +955,112 @@ function getPastDateKey(daysAgo: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+export function buildDefaultPagesForPreset(
+  ownerUid: string,
+  preset: ShopTypePreset,
+  idSuffix: string,
+): Page[] {
+  return [
+    {
+      id: `${idSuffix}_page_home`,
+      ownerUid,
+      siteId: 'main',
+      title: 'Accueil',
+      slug: 'home',
+      isHomepage: true,
+      published: true,
+      order: 0,
+      isDemo: true,
+      blocks: [
+        {
+          id: 'blk_hero_1',
+          type: 'hero',
+          title: preset.heroHeadline,
+          subtitle: `${preset.boutique.city} · ${preset.label}`,
+          content: preset.boutique.tagline,
+          imageUrl: preset.heroImageUrl,
+          buttonText: 'Explorer la collection',
+          buttonUrl: '#collection',
+        },
+        {
+          id: 'blk_prod_1',
+          type: 'productgrid',
+          title: 'Sélection de la Maison',
+          subtitle: 'Pièces phares et nouveautés du moment',
+          settings: { onlyFeatured: false },
+        },
+        {
+          id: 'blk_faq_1',
+          type: 'faq',
+          title: 'Questions fréquentes',
+          items: [
+            {
+              id: 'f1',
+              question: 'Quels sont les délais de préparation pour le Click & Collect ?',
+              answer: `Les commandes sont préparées sous ${preset.pickupDelayHours} heure(s) aux horaires d’ouverture de la boutique.`,
+            },
+            {
+              id: 'f2',
+              question: 'Comment appliquer un code promotionnel ?',
+              answer: `Saisissez votre code (ex: ${preset.promoCode}) directement dans le panier avant de valider votre commande.`,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: `${idSuffix}_page_catalog`,
+      ownerUid,
+      siteId: 'main',
+      title: 'Catalogue',
+      slug: 'catalog',
+      isHomepage: false,
+      published: true,
+      order: 1,
+      isDemo: true,
+      blocks: [
+        {
+          id: 'blk_prod_catalog',
+          type: 'productgrid',
+          title: 'Catalogue Général',
+          subtitle: 'Découvrez l’ensemble de nos articles disponibles en boutique.',
+          settings: { onlyFeatured: false },
+        },
+      ],
+    },
+    {
+      id: `${idSuffix}_page_contact`,
+      ownerUid,
+      siteId: 'main',
+      title: 'Contact & Atelier',
+      slug: 'contact',
+      isHomepage: false,
+      published: true,
+      order: 2,
+      isDemo: true,
+      blocks: [
+        {
+          id: 'blk_rt_contact',
+          type: 'richtext',
+          title: 'Venir nous rendre visite',
+          content: `Nous vous accueillons avec plaisir à l’atelier situé à ${preset.boutique.city}. Pour toute commande sur-mesure ou question concernant nos articles, utilisez le formulaire ci-dessous.`,
+        },
+        {
+          id: 'blk_form_1',
+          type: 'contactform',
+          title: 'Envoyez-nous un message',
+          buttonText: 'Envoyer le message',
+        },
+      ],
+    },
+  ];
+}
+
+export function buildPreviewPagesForPreset(shopType: ShopType): Page[] {
+  const preset = SHOP_TYPE_PRESETS[shopType];
+  return buildDefaultPagesForPreset('preview-owner', preset, `preview_${preset.id}`);
+}
+
 async function writeCatalogAndLedgersForPreset(
   ownerUid: string,
   preset: ShopTypePreset,
@@ -983,21 +1090,44 @@ async function writeCatalogAndLedgersForPreset(
   }
 
   for (const prod of preset.products) {
-    catalogBatch.set(doc(db, 'products', prod.id), {
+    const fullProd: Product = {
+      ...prod,
       ownerUid,
-      name: prod.name,
-      sku: prod.sku,
-      category: prod.category,
-      description: prod.description,
-      price: prod.price,
-      costPrice: prod.costPrice,
-      stock: prod.stock,
-      lowStockThreshold: prod.lowStockThreshold,
-      imageUrl: prod.imageUrl,
-      active: prod.active,
-      featured: prod.featured,
-      salesCount: prod.salesCount,
+      isDemo: true,
+    };
+    catalogBatch.set(doc(db, 'products', fullProd.id), {
+      ownerUid,
+      name: fullProd.name,
+      sku: fullProd.sku,
+      category: fullProd.category,
+      description: fullProd.description,
+      price: fullProd.price,
+      costPrice: fullProd.costPrice,
+      stock: fullProd.stock,
+      lowStockThreshold: fullProd.lowStockThreshold,
+      imageUrl: fullProd.imageUrl,
+      active: fullProd.active,
+      featured: fullProd.featured,
+      salesCount: fullProd.salesCount,
+      isDemo: true,
       createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    const pubProd = toPublicProduct(fullProd, true);
+    catalogBatch.set(doc(db, 'public_products', pubProd.id), {
+      ownerUid: pubProd.ownerUid,
+      name: pubProd.name,
+      sku: pubProd.sku,
+      category: pubProd.category,
+      description: pubProd.description,
+      price: pubProd.price,
+      availability: pubProd.availability,
+      publicStock: pubProd.publicStock,
+      imageUrl: pubProd.imageUrl,
+      active: pubProd.active,
+      featured: pubProd.featured,
+      isDemo: true,
       updatedAt: serverTimestamp(),
     });
   }
@@ -1008,125 +1138,20 @@ async function writeCatalogAndLedgersForPreset(
     handleFirestoreError(error, OperationType.WRITE, 'products');
   }
 
-  // Default pages generation for CMS block assembly
   const pagesBatch = writeBatch(db);
-  const defaultPages = [
-    {
-      id: `${idSuffix}_page_home`,
-      title: 'Accueil',
-      slug: 'home',
-      isHomepage: true,
-      published: true,
-      order: 0,
-      blocks: [
-        {
-          id: 'blk_hero_1',
-          type: 'hero' as const,
-          title: preset.heroHeadline,
-          subtitle: `${preset.boutique.city} · ${preset.label}`,
-          content: preset.boutique.tagline,
-          imageUrl: preset.heroImageUrl,
-          buttonText: 'Explorer la collection',
-          buttonUrl: '#collection',
-        },
-        {
-          id: 'blk_prod_1',
-          type: 'productgrid' as const,
-          title: 'Sélection de la Maison',
-          subtitle: 'Pièces phares et nouveautés du moment',
-        },
-        {
-          id: 'blk_test_1',
-          type: 'testimonials' as const,
-          title: 'Avis & Retours clients',
-          items: [
-            {
-              id: 't1',
-              title: preset.previewReview.authorName,
-              description: preset.previewReview.comment,
-              rating: preset.previewReview.rating,
-              author: preset.previewReview.authorName,
-            },
-          ],
-        },
-        {
-          id: 'blk_faq_1',
-          type: 'faq' as const,
-          title: 'Questions fréquentes',
-          items: [
-            {
-              id: 'f1',
-              question: 'Quels sont les délais de préparation pour le Click & Collect ?',
-              answer: `Les commandes sont préparées sous ${preset.pickupDelayHours} heure(s) aux horaires d’ouverture de la boutique.`,
-            },
-            {
-              id: 'f2',
-              question: 'Comment appliquer un code promotionnel ?',
-              answer: `Saisissez votre code (ex: ${preset.promoCode}) directement dans le panier avant de valider votre commande.`,
-            },
-          ],
-        },
-      ],
-    },
-    {
-      id: `${idSuffix}_page_catalog`,
-      title: 'Catalogue',
-      slug: 'catalog',
-      isHomepage: false,
-      published: true,
-      order: 1,
-      blocks: [
-        {
-          id: 'blk_prod_catalog',
-          type: 'productgrid' as const,
-          title: 'Catalogue Général',
-          subtitle: 'Découvrez l’ensemble de nos articles disponibles en stock.',
-        },
-      ],
-    },
-    {
-      id: `${idSuffix}_page_contact`,
-      title: 'Contact & Atelier',
-      slug: 'contact',
-      isHomepage: false,
-      published: true,
-      order: 2,
-      blocks: [
-        {
-          id: 'blk_rt_contact',
-          type: 'richtext' as const,
-          title: 'Venir nous rendre visite',
-          content: `Nous vous accueillons avec plaisir au comptoir ou à l’atelier situé à ${preset.boutique.city}. Pour toute commande sur-mesure ou question concernant nos produits, contactez-nous directement via le formulaire ci-dessous.`,
-        },
-        {
-          id: 'blk_hours_1',
-          type: 'openinghours' as const,
-          title: 'Horaires d’ouverture',
-          items: [
-            { id: 'h1', title: 'Mardi au Vendredi', description: '08:30 - 19:30' },
-            { id: 'h2', title: 'Samedi', description: '08:30 - 20:00' },
-            { id: 'h3', title: 'Dimanche matin', description: '08:30 - 13:00' },
-          ],
-        },
-        {
-          id: 'blk_form_1',
-          type: 'contactform' as const,
-          title: 'Envoyez-nous un message',
-          buttonText: 'Envoyer le message',
-        },
-      ],
-    },
-  ];
+  const defaultPages = buildDefaultPagesForPreset(ownerUid, preset, idSuffix);
 
   for (const page of defaultPages) {
     pagesBatch.set(doc(db, 'pages', page.id), {
       ownerUid,
+      siteId: 'main',
       title: page.title,
-      slug: page.slug,
+      slug: sanitizeSlug(page.slug),
       isHomepage: page.isHomepage,
       published: page.published,
       order: page.order,
       blocks: page.blocks,
+      isDemo: true,
       updatedAt: serverTimestamp(),
     });
   }
@@ -1171,6 +1196,7 @@ async function writeCatalogAndLedgersForPreset(
       margin,
       channel: s.channel,
       dateKey: getPastDateKey(s.daysAgo),
+      isDemo: true,
       createdAt: serverTimestamp(),
     });
   }
@@ -1220,6 +1246,7 @@ async function writeCatalogAndLedgersForPreset(
       previousStock: m.prev,
       newStock: m.next,
       reason: m.reason,
+      isDemo: true,
       createdAt: serverTimestamp(),
     });
   }
@@ -1253,23 +1280,46 @@ export async function seedInitialWorkspaceData(
   await writeCatalogAndLedgersForPreset(ownerUid, preset, preset.id.slice(0, 3));
 }
 
+export interface PresetSwitchResult {
+  importedProductsCount: number;
+  preservedPagesCount: number;
+  preservedProductsCount: number;
+}
+
+export function planNonDestructivePresetProducts(
+  preset: ShopTypePreset,
+  existingProducts: Product[],
+): Product[] {
+  const existingIds = new Set(existingProducts.map((p) => p.id));
+  const existingSkus = new Set(existingProducts.map((p) => p.sku.toUpperCase()));
+  return preset.products.filter(
+    (p) => !existingIds.has(p.id) && !existingSkus.has(p.sku.toUpperCase()),
+  );
+}
+
+/**
+ * Non-destructive shop preset switch:
+ * - Updates store sector identity (`boutiques/main`) and promo/pickup module defaults.
+ * - NEVER deletes custom pages, real products, or commercial histories (`sales_records`, `stock_movements`).
+ * - Optionally imports missing demo products from the chosen preset (`importDemoCatalog`).
+ */
 export async function applyShopTypePresetToExistingStore(params: {
   ownerUid: string;
   shopType: ShopType;
   existingProducts: Product[];
   existingPages: Page[];
-  existingSales: SaleRecord[];
-  existingMovements: StockMovement[];
-  isAdmin: boolean;
-}): Promise<void> {
+  existingModules?: ShopModule[];
+  importDemoCatalog?: boolean;
+  exposeExactStock?: boolean;
+}): Promise<PresetSwitchResult> {
   const {
     ownerUid,
     shopType,
     existingProducts,
     existingPages,
-    existingSales,
-    existingMovements,
-    isAdmin,
+    existingModules = [],
+    importDemoCatalog = false,
+    exposeExactStock = true,
   } = params;
 
   const preset = SHOP_TYPE_PRESETS[shopType];
@@ -1286,49 +1336,272 @@ export async function applyShopTypePresetToExistingStore(params: {
     handleFirestoreError(error, OperationType.UPDATE, 'boutiques/main');
   }
 
-  for (const prod of existingProducts) {
+  // Update sector promo/pickup defaults gently without removing existing modules
+  const modBatch = writeBatch(db);
+  let hasModUpdates = false;
+  if (existingModules.some((m) => m.id === 'promotions')) {
+    modBatch.update(doc(db, 'modules', 'promotions'), {
+      promoCode: preset.promoCode,
+      promoDiscountPct: preset.promoDiscountPct,
+      updatedAt: serverTimestamp(),
+    });
+    hasModUpdates = true;
+  }
+  if (existingModules.some((m) => m.id === 'click_collect')) {
+    modBatch.update(doc(db, 'modules', 'click_collect'), {
+      pickupDelayHours: preset.pickupDelayHours,
+      updatedAt: serverTimestamp(),
+    });
+    hasModUpdates = true;
+  }
+  if (hasModUpdates) {
+    try {
+      await modBatch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, 'modules');
+    }
+  }
+
+  let importedProductsCount = 0;
+  if (importDemoCatalog) {
+    const missingDemoProducts = planNonDestructivePresetProducts(
+      preset,
+      existingProducts,
+    );
+    if (missingDemoProducts.length > 0) {
+      const batch = writeBatch(db);
+      for (const prod of missingDemoProducts) {
+        const demoProd: Product = { ...prod, ownerUid, isDemo: true };
+        batch.set(doc(db, 'products', demoProd.id), {
+          ownerUid,
+          name: demoProd.name,
+          sku: demoProd.sku,
+          category: demoProd.category,
+          description: demoProd.description,
+          price: demoProd.price,
+          costPrice: demoProd.costPrice,
+          stock: demoProd.stock,
+          lowStockThreshold: demoProd.lowStockThreshold,
+          imageUrl: demoProd.imageUrl,
+          active: demoProd.active,
+          featured: demoProd.featured,
+          salesCount: demoProd.salesCount,
+          isDemo: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        const pub = toPublicProduct(demoProd, exposeExactStock);
+        batch.set(doc(db, 'public_products', pub.id), {
+          ownerUid: pub.ownerUid,
+          name: pub.name,
+          sku: pub.sku,
+          category: pub.category,
+          description: pub.description,
+          price: pub.price,
+          availability: pub.availability,
+          publicStock: pub.publicStock,
+          imageUrl: pub.imageUrl,
+          active: pub.active,
+          featured: pub.featured,
+          isDemo: true,
+          updatedAt: serverTimestamp(),
+        });
+        importedProductsCount += 1;
+      }
+      try {
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, 'products');
+      }
+    }
+  }
+
+  return {
+    importedProductsCount,
+    preservedPagesCount: existingPages.length,
+    preservedProductsCount: existingProducts.length,
+  };
+}
+
+/**
+ * Deletes ONLY records flagged `isDemo === true`.
+ * Never touches real products, custom/edited pages, active homepage, or real sales/stock history.
+ */
+export async function removeDemoDataFromStore(params: {
+  existingProducts: Product[];
+  existingSales: SaleRecord[];
+  existingMovements: StockMovement[];
+}): Promise<{ removedProducts: number; removedSales: number; removedMovements: number }> {
+  const { existingProducts, existingSales, existingMovements } = params;
+  const demoProducts = existingProducts.filter((p) => p.isDemo === true);
+  const demoSales = existingSales.filter((s) => s.isDemo === true);
+  const demoMovements = existingMovements.filter((m) => m.isDemo === true);
+
+  for (const prod of demoProducts) {
     try {
       await deleteDoc(doc(db, 'products', prod.id));
+      await deleteDoc(doc(db, 'public_products', prod.id));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `products/${prod.id}`);
     }
   }
 
-  for (const page of existingPages) {
+  for (const s of demoSales) {
     try {
-      await deleteDoc(doc(db, 'pages', page.id));
+      await deleteDoc(doc(db, 'sales_records', s.id));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `pages/${page.id}`);
+      handleFirestoreError(error, OperationType.DELETE, `sales_records/${s.id}`);
     }
   }
 
-  if (isAdmin) {
-    for (const s of existingSales) {
-      try {
-        await deleteDoc(doc(db, 'sales_records', s.id));
-      } catch (error) {
-        handleFirestoreError(
-          error,
-          OperationType.DELETE,
-          `sales_records/${s.id}`,
-        );
-      }
-    }
-    for (const m of existingMovements) {
-      try {
-        await deleteDoc(doc(db, 'stock_movements', m.id));
-      } catch (error) {
-        handleFirestoreError(
-          error,
-          OperationType.DELETE,
-          `stock_movements/${m.id}`,
-        );
-      }
+  for (const m of demoMovements) {
+    try {
+      await deleteDoc(doc(db, 'stock_movements', m.id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `stock_movements/${m.id}`);
     }
   }
 
-  const suffix = isAdmin
-    ? preset.id.slice(0, 3)
-    : `${preset.id.slice(0, 3)}_${Date.now().toString(36)}`;
-  await writeCatalogAndLedgersForPreset(ownerUid, preset, suffix);
+  return {
+    removedProducts: demoProducts.length,
+    removedSales: demoSales.length,
+    removedMovements: demoMovements.length,
+  };
 }
+
+export interface MigrationPlan {
+  productsToSyncPublic: Product[];
+  pagesToBackfillSiteId: Page[];
+  homepageToPromoteId: string | null;
+  needsDefaultHomepage: boolean;
+}
+
+export function buildNonDestructiveMigrationPlan(params: {
+  products: Product[];
+  publicProductIds: Set<string>;
+  pages: Page[];
+}): MigrationPlan {
+  const { products, publicProductIds, pages } = params;
+  const productsToSyncPublic = products.filter((p) => !publicProductIds.has(p.id));
+  const pagesToBackfillSiteId = pages.filter((p) => !p.siteId);
+
+  let homepageToPromoteId: string | null = null;
+  const hasHomepage = pages.some((p) => p.isHomepage === true);
+  if (!hasHomepage && pages.length > 0) {
+    const candidate = pages.find((p) => p.published) || pages[0];
+    homepageToPromoteId = candidate.id;
+  }
+
+  return {
+    productsToSyncPublic,
+    pagesToBackfillSiteId,
+    homepageToPromoteId,
+    needsDefaultHomepage: pages.length === 0,
+  };
+}
+
+/**
+ * Idempotent non-destructive migration for stores initialized before public_products / siteId pages.
+ */
+export async function migrateExistingStoreData(params: {
+  ownerUid: string;
+  shopType: ShopType;
+  products: Product[];
+  publicProductIds: Set<string>;
+  pages: Page[];
+  exposeExactStock: boolean;
+}): Promise<{ syncedPublicProducts: number; updatedPages: number; createdHomepage: boolean }> {
+  const { ownerUid, shopType, products, publicProductIds, pages, exposeExactStock } = params;
+  const plan = buildNonDestructiveMigrationPlan({
+    products,
+    publicProductIds,
+    pages,
+  });
+
+  let syncedPublicProducts = 0;
+  let updatedPages = 0;
+  let createdHomepage = false;
+
+  if (
+    plan.productsToSyncPublic.length === 0 &&
+    plan.pagesToBackfillSiteId.length === 0 &&
+    !plan.homepageToPromoteId &&
+    !plan.needsDefaultHomepage
+  ) {
+    return { syncedPublicProducts: 0, updatedPages: 0, createdHomepage: false };
+  }
+
+  const batch = writeBatch(db);
+
+  for (const prod of plan.productsToSyncPublic) {
+    const pub = toPublicProduct(prod, exposeExactStock);
+    batch.set(doc(db, 'public_products', pub.id), {
+      ownerUid: prod.ownerUid || ownerUid,
+      name: pub.name,
+      sku: pub.sku,
+      category: pub.category,
+      description: pub.description,
+      price: pub.price,
+      availability: pub.availability,
+      publicStock: pub.publicStock,
+      imageUrl: pub.imageUrl,
+      active: pub.active,
+      featured: pub.featured,
+      ...(prod.isDemo !== undefined ? { isDemo: prod.isDemo } : {}),
+      updatedAt: serverTimestamp(),
+    });
+    syncedPublicProducts += 1;
+  }
+
+  for (const pg of plan.pagesToBackfillSiteId) {
+    batch.update(doc(db, 'pages', pg.id), {
+      siteId: 'main',
+      ...(pg.id === plan.homepageToPromoteId ? { isHomepage: true, published: true } : {}),
+      updatedAt: serverTimestamp(),
+    });
+    updatedPages += 1;
+  }
+
+  if (
+    plan.homepageToPromoteId &&
+    !plan.pagesToBackfillSiteId.some((p) => p.id === plan.homepageToPromoteId)
+  ) {
+    batch.update(doc(db, 'pages', plan.homepageToPromoteId), {
+      isHomepage: true,
+      published: true,
+      updatedAt: serverTimestamp(),
+    });
+    updatedPages += 1;
+  }
+
+  if (plan.needsDefaultHomepage) {
+    const preset = SHOP_TYPE_PRESETS[shopType];
+    const [homePage] = buildDefaultPagesForPreset(
+      ownerUid,
+      preset,
+      `${preset.id.slice(0, 3)}_migr`,
+    );
+    batch.set(doc(db, 'pages', homePage.id), {
+      ownerUid,
+      siteId: 'main',
+      title: homePage.title,
+      slug: homePage.slug,
+      isHomepage: true,
+      published: true,
+      order: 0,
+      blocks: homePage.blocks,
+      isDemo: true,
+      updatedAt: serverTimestamp(),
+    });
+    createdHomepage = true;
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'migration');
+  }
+
+  return { syncedPublicProducts, updatedPages, createdHomepage };
+}
+

@@ -6,19 +6,28 @@ import {
   BarChart3,
   Boxes,
   CheckCircle2,
+  Copy,
+  ExternalLink,
+  Eye,
   FileText,
+  Home,
   LayoutDashboard,
   LogIn,
   LogOut,
   Minus,
+  Monitor,
   Package,
   Plus,
   Puzzle,
   ShoppingCart,
+  Smartphone,
+  Tablet,
   Trash2,
   X,
 } from 'lucide-react';
 import {
+  BlockItem,
+  BlockSettings,
   BlockType,
   BoutiqueConfig,
   ModuleKey,
@@ -28,6 +37,7 @@ import {
   Page,
   PageBlock,
   Product,
+  ProductReview,
   SaleRecord,
   ShopModule,
   ShopType,
@@ -35,13 +45,24 @@ import {
 } from '../types';
 import {
   formatCurrency,
+  PresetSwitchResult,
   sanitizeId,
   sanitizeText,
   SHOP_TYPE_LIST,
   SHOP_TYPE_PRESETS,
 } from '../data/seedData';
+import {
+  buildPagePath,
+  isSafeUrl,
+  isSlugUnique,
+  makeUniqueSlug,
+  sanitizeSafeUrl,
+  sanitizeSlug,
+  sortPagesByOrder,
+} from '../utils/cms';
 import { ProductImage } from './ProductImage';
 import { AnalyticsView } from './AnalyticsView';
+import { PageRenderer } from './PageRenderer';
 
 interface OwnerDashboardProps {
   user: User | null;
@@ -56,11 +77,26 @@ interface OwnerDashboardProps {
   orders: Order[];
   stockMovements: StockMovement[];
   salesRecords: SaleRecord[];
+  reviews: ProductReview[];
   onSignInGoogle: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onInitializeStore: (shopType: ShopType) => Promise<void>;
-  onApplyShopTypePreset: (shopType: ShopType) => Promise<void>;
+  onApplyShopTypePreset: (
+    shopType: ShopType,
+    options?: { importDemoCatalog?: boolean },
+  ) => Promise<PresetSwitchResult>;
+  onRemoveDemoData: () => Promise<{
+    removedProducts: number;
+    removedSales: number;
+    removedMovements: number;
+  }>;
+  onRunMigration: () => Promise<{
+    syncedPublicProducts: number;
+    updatedPages: number;
+    createdHomepage: boolean;
+  }>;
   onReturnToStorefront: () => void;
+  onOpenPageInStorefront: (path: string) => void;
   onUpdateBoutique: (data: { name: string; tagline: string; city: string }) => Promise<void>;
   onSaveProduct: (
     product: Omit<Product, 'id' | 'ownerUid' | 'salesCount' | 'createdAt' | 'updatedAt'>,
@@ -68,6 +104,8 @@ interface OwnerDashboardProps {
   ) => Promise<void>;
   onDeleteProduct: (productId: string) => Promise<void>;
   onSavePage: (page: Omit<Page, 'id' | 'ownerUid' | 'updatedAt'>, existingId?: string) => Promise<void>;
+  onSetHomepage: (pageId: string) => Promise<void>;
+  onDuplicatePage: (page: Page) => Promise<string>;
   onDeletePage: (pageId: string) => Promise<void>;
   onAdjustStock: (payload: {
     product: Product;
@@ -118,15 +156,21 @@ export function OwnerDashboard({
   orders,
   stockMovements,
   salesRecords,
+  reviews,
   onSignInGoogle,
   onSignOut,
   onInitializeStore,
   onApplyShopTypePreset,
+  onRemoveDemoData,
+  onRunMigration,
   onReturnToStorefront,
+  onOpenPageInStorefront,
   onUpdateBoutique,
   onSaveProduct,
   onDeleteProduct,
   onSavePage,
+  onSetHomepage,
+  onDuplicatePage,
   onDeletePage,
   onAdjustStock,
   onUpdateOrderStatus,
@@ -186,12 +230,24 @@ export function OwnerDashboard({
     ),
   );
 
+  // Data Protection & Migration State
+  const [importDemoOnSwitch, setImportDemoOnSwitch] = useState(false);
+  const [confirmPurgeDemo, setConfirmPurgeDemo] = useState(false);
+
   // Pages & Blocks Builder State
-  const [activePageId, setActivePageId] = useState<string>(pages[0]?.id || '');
+  const sortedPages = useMemo(() => sortPagesByOrder(pages), [pages]);
+  const [activePageId, setActivePageId] = useState<string>(sortedPages[0]?.id || '');
   const [editingPageTitle, setEditingPageTitle] = useState('');
   const [editingPageSlug, setEditingPageSlug] = useState('');
-  const [editingPagePublished, setEditingPagePublished] = useState(true);
+  const [editingPagePublished, setEditingPagePublished] = useState(false);
+  const [editingPageOrder, setEditingPageOrder] = useState('0');
   const [editingPageBlocks, setEditingPageBlocks] = useState<PageBlock[]>([]);
+  const [confirmDeletePageId, setConfirmDeletePageId] = useState<string | null>(null);
+  const [pageErrorMsg, setPageErrorMsg] = useState<string | null>(null);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [previewViewport, setPreviewViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+
+  // Block Edit Modal State
   const [editingBlockIndex, setEditingBlockIndex] = useState<number | null>(null);
   const [blockModalOpen, setBlockModalOpen] = useState(false);
   const [blockTypeDraft, setBlockTypeDraft] = useState<BlockType>('richtext');
@@ -201,10 +257,12 @@ export function OwnerDashboard({
   const [blockButtonTextDraft, setBlockButtonTextDraft] = useState('');
   const [blockButtonUrlDraft, setBlockButtonUrlDraft] = useState('');
   const [blockImageUrlDraft, setBlockImageUrlDraft] = useState('');
+  const [blockItemsDraft, setBlockItemsDraft] = useState<BlockItem[]>([]);
+  const [blockSettingsDraft, setBlockSettingsDraft] = useState<BlockSettings>({});
 
   const activeEditablePage = useMemo(
-    () => pages.find((p) => p.id === activePageId) || pages[0],
-    [pages, activePageId],
+    () => sortedPages.find((p) => p.id === activePageId) || sortedPages[0],
+    [sortedPages, activePageId],
   );
 
   useEffect(() => {
@@ -213,43 +271,172 @@ export function OwnerDashboard({
       setEditingPageTitle(activeEditablePage.title);
       setEditingPageSlug(activeEditablePage.slug);
       setEditingPagePublished(activeEditablePage.published);
+      setEditingPageOrder(String(activeEditablePage.order ?? 0));
       setEditingPageBlocks(activeEditablePage.blocks || []);
+      setConfirmDeletePageId(null);
+      setPageErrorMsg(null);
     }
   }, [activeEditablePage?.id]);
 
+  const slugHasConflict = useMemo(() => {
+    if (!activeEditablePage) return false;
+    return !isSlugUnique(sortedPages, editingPageSlug, activeEditablePage.id);
+  }, [sortedPages, editingPageSlug, activeEditablePage]);
+
   const handleSaveCurrentPage = async () => {
     if (!activeEditablePage) return;
-    await onSavePage(
-      {
-        title: sanitizeText(editingPageTitle, 80) || 'Nouvelle Page',
-        slug: sanitizeId(editingPageSlug, 60) || 'page',
-        isHomepage: activeEditablePage.isHomepage,
-        published: editingPagePublished,
-        order: activeEditablePage.order,
-        blocks: editingPageBlocks,
-      },
-      activeEditablePage.id,
-    );
-    setFeedbackMsg(`Page « ${editingPageTitle} » enregistrée avec succès.`);
+    setPageErrorMsg(null);
+    const cleanSlug = sanitizeSlug(editingPageSlug || editingPageTitle, 60);
+    if (!isSlugUnique(sortedPages, cleanSlug, activeEditablePage.id)) {
+      setPageErrorMsg(`Le slug « /${cleanSlug} » est déjà utilisé par une autre page.`);
+      return;
+    }
+
+    setActionBusy('save-page');
+    try {
+      await onSavePage(
+        {
+          siteId: activeEditablePage.siteId || 'main',
+          title: sanitizeText(editingPageTitle, 100) || 'Nouvelle Page',
+          slug: cleanSlug,
+          isHomepage: activeEditablePage.isHomepage,
+          published: editingPagePublished,
+          order: Math.max(0, Math.min(1000, Math.round(Number(editingPageOrder) || 0))),
+          blocks: editingPageBlocks,
+          ...(activeEditablePage.isDemo !== undefined ? { isDemo: activeEditablePage.isDemo } : {}),
+        },
+        activeEditablePage.id,
+      );
+      setEditingPageSlug(cleanSlug);
+      setFeedbackMsg(`Page « ${editingPageTitle} » enregistrée (${editingPagePublished ? 'publiée' : 'brouillon'}).`);
+    } catch (err) {
+      setPageErrorMsg(err instanceof Error ? err.message : 'Erreur lors de l’enregistrement.');
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleCreateDraftPage = async () => {
+    setPageErrorMsg(null);
+    const newPageId = `page_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const uniqueSlug = makeUniqueSlug(sortedPages, 'nouvelle-page');
+    const maxOrder = sortedPages.reduce((m, p) => Math.max(m, Number(p.order) || 0), 0);
+    setActionBusy('create-page');
+    try {
+      await onSavePage(
+        {
+          siteId: 'main',
+          title: 'Nouvelle Page (Brouillon)',
+          slug: uniqueSlug,
+          isHomepage: false,
+          published: false,
+          order: Math.min(1000, maxOrder + 1),
+          isDemo: false,
+          blocks: [
+            {
+              id: `blk_${Date.now()}`,
+              type: 'hero',
+              title: 'Titre de votre nouvelle page',
+              subtitle: 'Brouillon en préparation',
+              content: 'Personnalisez ce texte puis activez « Page publiée » lorsque la page est prête.',
+              buttonText: 'Découvrir la boutique',
+              buttonUrl: '#collection',
+              imageUrl: SHOP_TYPE_PRESETS[activeShopType].studioImages[0].url,
+            },
+          ],
+        },
+        newPageId,
+      );
+      setActivePageId(newPageId);
+      setFeedbackMsg('Nouvelle page créée en état brouillon (non visible au public).');
+    } catch (err) {
+      setPageErrorMsg(err instanceof Error ? err.message : 'Création impossible.');
+    } finally {
+      setActionBusy(null);
+    }
   };
 
   const handleAddBlock = (type: BlockType) => {
     const newBlock: PageBlock = {
       id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       type,
-      title: type === 'hero' ? 'Nouveau Titre Hero' : type === 'productgrid' ? 'Catalogue de la Boutique' : 'Nouveau bloc',
+      title:
+        type === 'hero'
+          ? 'Nouveau Titre Hero'
+          : type === 'productgrid'
+            ? 'Catalogue de la Boutique'
+            : type === 'featuredproducts'
+              ? 'Sélection Signature'
+              : type === 'openinghours'
+                ? 'Horaires d’ouverture'
+                : type === 'testimonials'
+                  ? 'Témoignages'
+                  : type === 'faq'
+                    ? 'Questions fréquentes'
+                    : type === 'imagegallery'
+                      ? 'Galerie photo'
+                      : type === 'categorygrid'
+                        ? 'Nos rayons'
+                        : type === 'blogfeed'
+                          ? 'Actualités de la maison'
+                          : 'Nouveau bloc',
       subtitle: 'Sous-titre explicatif',
       content: 'Contenu descriptif du bloc...',
       buttonText: 'En savoir plus',
       buttonUrl: '#collection',
       imageUrl: SHOP_TYPE_PRESETS[activeShopType].studioImages[0].url,
-      items: type === 'testimonials' ? [
-        { id: 't1', title: 'Client vérifié', description: 'Superbe qualité de fabrication !', rating: 5, author: 'Sophie L.' }
-      ] : type === 'faq' ? [
-        { id: 'f1', question: 'Quels sont les délais de livraison ?', answer: 'Expédition sous 24h ouvrées.' }
-      ] : type === 'openinghours' ? [
-        { id: 'h1', title: 'Mardi au Samedi', description: '09:00 - 19:00' }
-      ] : [],
+      settings:
+        type === 'featuredproducts'
+          ? { onlyFeatured: true, maxItems: 4 }
+          : type === 'productgrid'
+            ? { onlyFeatured: false, categoryFilter: 'Tous' }
+            : undefined,
+      items:
+        type === 'testimonials'
+          ? [
+              {
+                id: `it_${Date.now()}`,
+                title: 'Nom du client',
+                description: 'Saisissez un témoignage client réel.',
+                rating: 5,
+                author: 'Client',
+              },
+            ]
+          : type === 'faq'
+            ? [
+                {
+                  id: `it_${Date.now()}`,
+                  question: 'Quels sont les délais de préparation ?',
+                  answer: 'Précisez votre réponse ici.',
+                },
+              ]
+            : type === 'openinghours'
+              ? [
+                  {
+                    id: `it_${Date.now()}`,
+                    title: 'Mardi au Samedi',
+                    description: 'Renseignez vos horaires',
+                  },
+                ]
+              : type === 'imagegallery'
+                ? [
+                    {
+                      id: `it_${Date.now()}`,
+                      title: 'Savoir-faire atelier',
+                      description: 'Légende de la photographie',
+                      imageUrl: SHOP_TYPE_PRESETS[activeShopType].studioImages[0].url,
+                    },
+                  ]
+                : type === 'categorygrid' || type === 'blogfeed'
+                  ? [
+                      {
+                        id: `it_${Date.now()}`,
+                        title: 'Élément 1',
+                        subtitle: 'Catégorie ou date',
+                        description: 'Description courte.',
+                      },
+                    ]
+                  : [],
     };
     setEditingPageBlocks((prev) => [...prev, newBlock]);
   };
@@ -265,6 +452,28 @@ export function OwnerDashboard({
     const [moved] = copy.splice(idx, 1);
     copy.splice(nextIdx, 0, moved);
     setEditingPageBlocks(copy);
+  };
+
+  const createEmptyBlockItem = (type: BlockType): BlockItem => {
+    const id = `it_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    if (type === 'faq') {
+      return { id, question: 'Nouvelle question ?', answer: 'Votre réponse.' };
+    }
+    if (type === 'testimonials') {
+      return { id, author: 'Nom du client', rating: 5, description: 'Texte du témoignage.' };
+    }
+    if (type === 'openinghours') {
+      return { id, title: 'Jour / Période', description: '09:00 - 18:00' };
+    }
+    if (type === 'imagegallery') {
+      return {
+        id,
+        title: 'Nouvelle photo',
+        description: 'Description',
+        imageUrl: SHOP_TYPE_PRESETS[activeShopType].studioImages[0].url,
+      };
+    }
+    return { id, title: 'Nouvel élément', subtitle: '', description: 'Description' };
   };
 
   useEffect(() => {
@@ -1291,16 +1500,26 @@ export function OwnerDashboard({
           {/* SECTION 6: MODULES & BOUTIQUE CONFIG */}
           {section === 'modules' && (
             <div className="space-y-8">
-              {/* Shop Type Presets Grid */}
-              <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
-                <div>
-                  <h2 className="text-sm font-semibold text-[#18181B]">
-                    Modèles de boutique par métier
-                  </h2>
-                  <p className="text-xs text-[#71717A]">
-                    Basculez instantanément vers un autre type de boutique avec son
-                    catalogue d’articles, ses visuels, ses stocks et ses analytics.
-                  </p>
+              {/* Shop Type Presets Grid (Non-Destructive) */}
+              <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-sm font-semibold text-[#18181B]">
+                      Modèles de boutique par métier
+                    </h2>
+                    <p className="text-xs text-[#71717A]">
+                      Changez l’identité sectorielle de la boutique sans jamais effacer vos pages personnalisées, vos produits réels ni votre historique de ventes.
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs text-[#18181B] cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={importDemoOnSwitch}
+                      onChange={(e) => setImportDemoOnSwitch(e.target.checked)}
+                      className="rounded border-[#E6E4DE]"
+                    />
+                    Importer aussi les articles démo manquants
+                  </label>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -1319,7 +1538,7 @@ export function OwnerDashboard({
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <span className="font-mono text-[#71717A]">
-                              {preset.products.length} articles
+                              {preset.products.length} articles démo
                             </span>
                             {isCurrent && (
                               <span className="font-semibold text-[#1B4332]">
@@ -1341,9 +1560,11 @@ export function OwnerDashboard({
                           onClick={async () => {
                             setActionBusy(busyKey);
                             try {
-                              await onApplyShopTypePreset(preset.id);
+                              const res = await onApplyShopTypePreset(preset.id, {
+                                importDemoCatalog: importDemoOnSwitch,
+                              });
                               setFeedbackMsg(
-                                `Modèle « ${preset.label} » appliqué avec ses ${preset.products.length} articles.`,
+                                `Modèle « ${preset.label} » appliqué (pages conservées : ${res.preservedPagesCount}, articles existants conservés : ${res.preservedProductsCount}${res.importedProductsCount > 0 ? `, +${res.importedProductsCount} démo ajoutés` : ''}).`,
                               );
                             } finally {
                               setActionBusy(null);
@@ -1356,14 +1577,89 @@ export function OwnerDashboard({
                           }`}
                         >
                           {actionBusy === busyKey
-                            ? 'Chargement...'
+                            ? 'Application...'
                             : isCurrent
-                              ? 'Réinitialiser ce modèle'
-                              : `Charger ${preset.shortLabel}`}
+                              ? importDemoOnSwitch
+                                ? 'Compléter avec démo manquants'
+                                : 'Réappliquer identité métier'
+                              : `Appliquer ${preset.shortLabel}`}
                         </button>
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Demo Isolation & Non-Destructive Migration Toolbar */}
+                <div className="pt-4 border-t border-[#E6E4DE] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="text-xs text-[#52525B] space-y-0.5">
+                    <p className="font-medium text-[#18181B]">
+                      Protection des données & Migration non destructive
+                    </p>
+                    <p className="text-[#71717A]">
+                      Articles réels : {products.filter((p) => !p.isDemo).length} · Articles démo : {products.filter((p) => p.isDemo).length} · Pages : {pages.length}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={actionBusy !== null}
+                      onClick={async () => {
+                        setActionBusy('migrate');
+                        try {
+                          const res = await onRunMigration();
+                          setFeedbackMsg(
+                            `Migration terminée : ${res.syncedPublicProducts} fiche(s) vitrine synchronisée(s), ${res.updatedPages} page(s) mise(s) à jour.`,
+                          );
+                        } finally {
+                          setActionBusy(null);
+                        }
+                      }}
+                      className="px-3 py-2 text-xs font-medium bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg hover:bg-[#F1F0EC] cursor-pointer"
+                    >
+                      Synchroniser la vitrine
+                    </button>
+                    {!confirmPurgeDemo ? (
+                      <button
+                        type="button"
+                        disabled={actionBusy !== null}
+                        onClick={() => setConfirmPurgeDemo(true)}
+                        className="px-3 py-2 text-xs font-medium text-[#DC2626] border border-[#E6E4DE] rounded-lg hover:bg-[#DC2626]/5 cursor-pointer"
+                      >
+                        Purger les données de démo
+                      </button>
+                    ) : (
+                      <div className="inline-flex items-center gap-2 bg-[#DC2626]/5 border border-[#DC2626]/20 rounded-lg px-3 py-1.5">
+                        <span className="text-xs text-[#DC2626]">
+                          Supprimer uniquement les démos ?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setActionBusy('purge-demo');
+                            try {
+                              const res = await onRemoveDemoData();
+                              setConfirmPurgeDemo(false);
+                              setFeedbackMsg(
+                                `Nettoyage démo terminé : ${res.removedProducts} article(s), ${res.removedSales} vente(s), ${res.removedMovements} mouvement(s) démo supprimés. Vos données réelles sont intactes.`,
+                              );
+                            } finally {
+                              setActionBusy(null);
+                            }
+                          }}
+                          className="px-2.5 py-1 text-xs font-semibold bg-[#DC2626] text-white rounded cursor-pointer"
+                        >
+                          Confirmer
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmPurgeDemo(false)}
+                          className="px-2 py-1 text-xs text-[#52525B] hover:text-[#18181B] cursor-pointer"
+                        >
+                          Annuler
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1573,119 +1869,365 @@ export function OwnerDashboard({
           {/* SECTION 7: PAGES & BLOCKS CMS BUILDER */}
           {section === 'pages' && (
             <div className="space-y-6">
-              <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
+              <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
                     <h2 className="text-base font-semibold text-[#18181B]">
                       Assembleur de Pages & Blocs CMS
                     </h2>
                     <p className="text-xs text-[#71717A]">
-                      Personnalisez la structure de vos pages web en ajoutant, réordonnant ou éditant des blocs modulaires.
+                      Créez vos pages en brouillon, configurez les blocs et prévisualisez le rendu exact avant publication.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        const newPageId = `page_${Date.now()}`;
-                        onSavePage({
-                          title: 'Nouvelle Page Web',
-                          slug: `page-${Date.now().toString(36)}`,
-                          isHomepage: false,
-                          published: true,
-                          order: pages.length + 1,
-                          blocks: [
-                            {
-                              id: `blk_${Date.now()}`,
-                              type: 'hero',
-                              title: 'Bienvenue sur notre nouvelle page',
-                              subtitle: 'Section d’en-tête personnalisable',
-                              content: 'Ajoutez votre texte et vos visuels.',
-                              buttonText: 'Découvrir',
-                              buttonUrl: '#collection',
-                              imageUrl: SHOP_TYPE_PRESETS[activeShopType].studioImages[0].url,
-                            },
-                          ],
-                        }, newPageId);
-                        setActivePageId(newPageId);
-                      }}
-                      className="px-3 py-2 text-xs font-semibold bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] cursor-pointer"
+                      onClick={() => setIsPreviewOpen((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        isPreviewOpen
+                          ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                          : 'bg-white text-[#18181B] border-[#E6E4DE] hover:bg-[#FAF9F6]'
+                      }`}
                     >
-                      + Créer une nouvelle page
+                      <Eye className="w-4 h-4" />
+                      {isPreviewOpen ? 'Fermer l’aperçu' : 'Prévisualisation en direct'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={actionBusy !== null}
+                      onClick={() => void handleCreateDraftPage()}
+                      className="px-3 py-2 text-xs font-semibold bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] disabled:opacity-50 cursor-pointer"
+                    >
+                      + Nouvelle page (brouillon)
                     </button>
                   </div>
                 </div>
 
-                {/* Page Selector Tabs */}
+                {/* Page Selector Tabs sorted by order */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-[#E6E4DE]">
-                  {pages.map((pg) => (
+                  {sortedPages.map((pg) => (
                     <button
                       key={pg.id}
                       type="button"
                       onClick={() => setActivePageId(pg.id)}
-                      className={`px-4 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                         activePageId === pg.id
                           ? 'bg-[#1B4332] text-white'
                           : 'bg-[#FAF9F6] text-[#52525B] border border-[#E6E4DE] hover:text-[#18181B]'
                       }`}
                     >
-                      {pg.title} {pg.isHomepage && '(Accueil)'}
+                      {pg.isHomepage && <Home className="w-3.5 h-3.5" />}
+                      <span>{pg.title}</span>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
+                          activePageId === pg.id
+                            ? 'bg-white/20 text-white'
+                            : pg.published
+                              ? 'bg-[#16A34A]/10 text-[#16A34A]'
+                              : 'bg-[#D97706]/10 text-[#D97706]'
+                        }`}
+                      >
+                        {pg.published ? 'Publiée' : 'Brouillon'}
+                      </span>
                     </button>
                   ))}
                 </div>
 
+                {pageErrorMsg && (
+                  <div className="p-3 bg-[#DC2626]/5 border border-[#DC2626]/20 rounded-lg text-xs text-[#DC2626] flex items-center justify-between gap-2">
+                    <span>{pageErrorMsg}</span>
+                    <button type="button" onClick={() => setPageErrorMsg(null)}>
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
                 {activeEditablePage && (
-                  <div className="space-y-6 pt-4">
-                    {/* Page Metadata Form */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl p-5">
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-[#52525B]">Titre de la page</label>
-                        <input
-                          type="text"
-                          value={editingPageTitle}
-                          onChange={(e) => setEditingPageTitle(e.target.value)}
-                          maxLength={80}
-                          className="w-full px-3 py-2 text-sm bg-white border border-[#E6E4DE] rounded-lg"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-[#52525B]">Slug URL</label>
-                        <input
-                          type="text"
-                          value={editingPageSlug}
-                          onChange={(e) => setEditingPageSlug(e.target.value)}
-                          maxLength={60}
-                          className="w-full px-3 py-2 text-sm font-mono bg-white border border-[#E6E4DE] rounded-lg"
-                        />
-                      </div>
-                      <div className="flex items-center justify-between sm:justify-start gap-6">
-                        <label className="inline-flex items-center gap-2 text-xs font-medium text-[#18181B] cursor-pointer">
+                  <div className="space-y-6 pt-2">
+                    {/* Page Metadata & Lifecycle Controls */}
+                    <div className="bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl p-5 space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
+                        <div className="sm:col-span-4 space-y-1">
+                          <label className="text-xs font-medium text-[#52525B]">
+                            Titre de la page
+                          </label>
                           <input
-                            type="checkbox"
-                            checked={editingPagePublished}
-                            onChange={(e) => setEditingPagePublished(e.target.checked)}
-                            className="rounded border-[#E6E4DE]"
+                            type="text"
+                            value={editingPageTitle}
+                            onChange={(e) => setEditingPageTitle(e.target.value)}
+                            maxLength={100}
+                            className="w-full px-3 py-2 text-sm bg-white border border-[#E6E4DE] rounded-lg"
                           />
-                          Page publiée
-                        </label>
+                        </div>
+                        <div className="sm:col-span-4 space-y-1">
+                          <label className="text-xs font-medium text-[#52525B]">
+                            Slug URL (/{sanitizeSlug(editingPageSlug || 'page')})
+                          </label>
+                          <input
+                            type="text"
+                            value={editingPageSlug}
+                            onChange={(e) => setEditingPageSlug(e.target.value)}
+                            maxLength={60}
+                            className={`w-full px-3 py-2 text-sm font-mono bg-white border rounded-lg ${
+                              slugHasConflict ? 'border-[#DC2626]' : 'border-[#E6E4DE]'
+                            }`}
+                          />
+                        </div>
+                        <div className="sm:col-span-2 space-y-1">
+                          <label className="text-xs font-medium text-[#52525B]">
+                            Ordre menu
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={1000}
+                            value={editingPageOrder}
+                            onChange={(e) => setEditingPageOrder(e.target.value)}
+                            className="w-full px-3 py-2 text-sm font-mono bg-white border border-[#E6E4DE] rounded-lg"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 flex items-center h-[38px]">
+                          <label className="inline-flex items-center gap-2 text-xs font-medium text-[#18181B] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={editingPagePublished}
+                              onChange={(e) => setEditingPagePublished(e.target.checked)}
+                              className="rounded border-[#E6E4DE]"
+                            />
+                            Page publiée
+                          </label>
+                        </div>
+                      </div>
+
+                      {slugHasConflict && (
+                        <p className="text-xs text-[#DC2626]">
+                          Ce slug est déjà attribué à une autre page. Veuillez choisir un slug unique.
+                        </p>
+                      )}
+
+                      <div className="pt-3 border-t border-[#E6E4DE] flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!activeEditablePage.isHomepage ? (
+                            <button
+                              type="button"
+                              disabled={actionBusy !== null}
+                              onClick={async () => {
+                                setActionBusy('set-home');
+                                try {
+                                  await onSetHomepage(activeEditablePage.id);
+                                  setEditingPagePublished(true);
+                                  setFeedbackMsg(`« ${activeEditablePage.title} » est désormais la page d’accueil publiée.`);
+                                } finally {
+                                  setActionBusy(null);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-[#E6E4DE] rounded-lg hover:bg-[#F1F0EC] cursor-pointer"
+                            >
+                              <Home className="w-3.5 h-3.5" />
+                              Définir comme accueil
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#1B4332]/10 text-[#1B4332] rounded-lg">
+                              <Home className="w-3.5 h-3.5" />
+                              Page d’accueil active
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={actionBusy !== null}
+                            onClick={async () => {
+                              setActionBusy('dup-page');
+                              try {
+                                const newId = await onDuplicatePage(activeEditablePage);
+                                setActivePageId(newId);
+                                setFeedbackMsg(`Copie brouillon créée à partir de « ${activeEditablePage.title} ».`);
+                              } finally {
+                                setActionBusy(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-[#E6E4DE] rounded-lg hover:bg-[#F1F0EC] cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            Dupliquer (brouillon)
+                          </button>
+
+                          {activeEditablePage.published && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenPageInStorefront(
+                                  buildPagePath(
+                                    activeEditablePage.slug,
+                                    activeEditablePage.isHomepage,
+                                  ),
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-[#E6E4DE] rounded-lg hover:bg-[#F1F0EC] cursor-pointer"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              Ouvrir l’URL
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={activeEditablePage.isHomepage || actionBusy !== null}
+                            title={
+                              activeEditablePage.isHomepage
+                                ? 'Définissez d’abord une autre page d’accueil avant de supprimer celle-ci.'
+                                : 'Supprimer cette page'
+                            }
+                            onClick={() => setConfirmDeletePageId(activeEditablePage.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#DC2626] bg-white border border-[#E6E4DE] rounded-lg hover:bg-[#DC2626]/5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Supprimer
+                          </button>
+                        </div>
+
                         <button
                           type="button"
+                          disabled={slugHasConflict || actionBusy !== null}
                           onClick={() => void handleSaveCurrentPage()}
-                          className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] cursor-pointer"
+                          className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] disabled:opacity-50 cursor-pointer"
                         >
-                          Enregistrer la page
+                          {actionBusy === 'save-page' ? 'Enregistrement...' : 'Enregistrer la page'}
                         </button>
                       </div>
+
+                      {confirmDeletePageId === activeEditablePage.id && (
+                        <div className="p-3 bg-[#DC2626]/5 border border-[#DC2626]/20 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <span className="text-xs text-[#DC2626]">
+                            Confirmer la suppression définitive de la page « {activeEditablePage.title} » ?
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setActionBusy('delete-page');
+                                try {
+                                  const deletedTitle = activeEditablePage.title;
+                                  await onDeletePage(activeEditablePage.id);
+                                  setConfirmDeletePageId(null);
+                                  setFeedbackMsg(`Page « ${deletedTitle} » supprimée.`);
+                                } catch (err) {
+                                  setPageErrorMsg(
+                                    err instanceof Error ? err.message : 'Suppression impossible.',
+                                  );
+                                } finally {
+                                  setActionBusy(null);
+                                }
+                              }}
+                              className="px-3 py-1.5 text-xs font-semibold bg-[#DC2626] text-white rounded-md cursor-pointer"
+                            >
+                              Confirmer la suppression
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePageId(null)}
+                              className="px-3 py-1.5 text-xs font-medium bg-white border border-[#E6E4DE] rounded-md cursor-pointer"
+                            >
+                              Annuler
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
+
+                    {/* Embedded Live Preview (works on drafts & unsaved blocks) */}
+                    {isPreviewOpen && (
+                      <div className="border border-[#E6E4DE] rounded-xl overflow-hidden bg-[#FAF9F6]">
+                        <div className="px-4 py-3 bg-white border-b border-[#E6E4DE] flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="font-semibold text-[#18181B]">
+                              Prévisualisation en direct
+                            </span>
+                            <span className="font-mono text-[#71717A]">
+                              /{sanitizeSlug(editingPageSlug || 'page')}
+                            </span>
+                            {!editingPagePublished && (
+                              <span className="px-2 py-0.5 rounded bg-[#D97706]/10 text-[#D97706] font-medium">
+                                Brouillon (non visible au public)
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg">
+                            {(
+                              [
+                                { id: 'desktop', icon: Monitor, label: 'Bureau' },
+                                { id: 'tablet', icon: Tablet, label: 'Tablette' },
+                                { id: 'mobile', icon: Smartphone, label: 'Mobile' },
+                              ] as const
+                            ).map((vp) => {
+                              const Icon = vp.icon;
+                              return (
+                                <button
+                                  key={vp.id}
+                                  type="button"
+                                  onClick={() => setPreviewViewport(vp.id)}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md cursor-pointer ${
+                                    previewViewport === vp.id
+                                      ? 'bg-white text-[#18181B] shadow-sm font-medium'
+                                      : 'text-[#52525B]'
+                                  }`}
+                                >
+                                  <Icon className="w-3.5 h-3.5" />
+                                  <span>{vp.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="p-4 overflow-x-auto flex justify-center">
+                          <div
+                            className={`bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl transition-all ${
+                              previewViewport === 'mobile'
+                                ? 'w-[375px]'
+                                : previewViewport === 'tablet'
+                                  ? 'w-[768px]'
+                                  : 'w-full'
+                            }`}
+                          >
+                            <PageRenderer
+                              blocks={editingPageBlocks}
+                              boutique={boutique}
+                              products={products}
+                              reviews={reviews}
+                              pageSlug={editingPageSlug}
+                              onlineOrderingEnabled={modules.online_ordering?.enabled ?? true}
+                              stockBadgesEnabled={modules.stock_badges?.enabled ?? true}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Blocks Assembler */}
                     <div className="space-y-4">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                         <h3 className="text-sm font-semibold text-[#18181B]">
                           Blocs composant cette page ({editingPageBlocks.length})
                         </h3>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {(['hero', 'richtext', 'productgrid', 'testimonials', 'faq', 'openinghours', 'contactform', 'cta', 'image'] as BlockType[]).map((bt) => (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(
+                            [
+                              'hero',
+                              'richtext',
+                              'productgrid',
+                              'featuredproducts',
+                              'testimonials',
+                              'faq',
+                              'openinghours',
+                              'imagegallery',
+                              'categorygrid',
+                              'blogfeed',
+                              'contactform',
+                              'cta',
+                              'image',
+                              'map',
+                            ] as BlockType[]
+                          ).map((bt) => (
                             <button
                               key={bt}
                               type="button"
@@ -1717,6 +2259,11 @@ export function OwnerDashboard({
                                   <span className="font-medium text-[#18181B] truncate">
                                     {blk.title || 'Bloc sans titre'}
                                   </span>
+                                  {blk.items && blk.items.length > 0 && (
+                                    <span className="text-[11px] text-[#71717A]">
+                                      ({blk.items.length} élément{blk.items.length > 1 ? 's' : ''})
+                                    </span>
+                                  )}
                                 </div>
                                 <p className="text-xs text-[#71717A] truncate max-w-xl">
                                   {blk.content || blk.subtitle || 'Bloc configuré'}
@@ -1751,6 +2298,12 @@ export function OwnerDashboard({
                                     setBlockButtonTextDraft(blk.buttonText || '');
                                     setBlockButtonUrlDraft(blk.buttonUrl || '');
                                     setBlockImageUrlDraft(blk.imageUrl || '');
+                                    setBlockItemsDraft(
+                                      blk.items ? blk.items.map((it) => ({ ...it })) : [],
+                                    );
+                                    setBlockSettingsDraft(
+                                      blk.settings ? { ...blk.settings } : {},
+                                    );
                                     setBlockModalOpen(true);
                                   }}
                                   className="px-3 py-1.5 text-xs font-medium border border-[#E6E4DE] bg-white rounded hover:bg-[#F1F0EC] cursor-pointer"
@@ -2054,52 +2607,60 @@ export function OwnerDashboard({
         </div>
       )}
 
-      {/* Block Edit Modal */}
+      {/* Block Edit Modal (including nested items & productgrid/featuredproducts settings) */}
       {blockModalOpen && editingBlockIndex !== null && (
         <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white border border-[#E6E4DE] rounded-xl max-w-lg w-full p-6 space-y-4">
+          <div className="bg-white border border-[#E6E4DE] rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-[#E6E4DE] pb-3">
               <h3 className="text-base font-semibold text-[#18181B]">
-                Éditer le bloc [{editingPageBlocks[editingBlockIndex]?.type}]
+                Éditer le bloc [{blockTypeDraft}]
               </h3>
               <button type="button" onClick={() => setBlockModalOpen(false)}>
                 <X className="w-5 h-5 text-[#71717A]" />
               </button>
             </div>
 
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-[#52525B]">Titre du bloc</label>
-                <input
-                  type="text"
-                  value={blockTitleDraft}
-                  onChange={(e) => setBlockTitleDraft(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
-                />
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-[#52525B]">Titre du bloc</label>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={blockTitleDraft}
+                    onChange={(e) => setBlockTitleDraft(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-[#52525B]">Sous-titre / Sur-titre</label>
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={blockSubtitleDraft}
+                    onChange={(e) => setBlockSubtitleDraft(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  />
+                </div>
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-[#52525B]">Sous-titre / Sur-titre</label>
-                <input
-                  type="text"
-                  value={blockSubtitleDraft}
-                  onChange={(e) => setBlockSubtitleDraft(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
-                />
-              </div>
+
               <div className="space-y-1">
                 <label className="text-xs font-medium text-[#52525B]">Contenu / Description</label>
                 <textarea
                   rows={3}
+                  maxLength={5000}
                   value={blockContentDraft}
                   onChange={(e) => setBlockContentDraft(e.target.value)}
                   className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg resize-none"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-[#52525B]">Texte du bouton</label>
                   <input
                     type="text"
+                    maxLength={80}
                     value={blockButtonTextDraft}
                     onChange={(e) => setBlockButtonTextDraft(e.target.value)}
                     className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
@@ -2109,21 +2670,365 @@ export function OwnerDashboard({
                   <label className="text-xs font-medium text-[#52525B]">Lien / URL bouton</label>
                   <input
                     type="text"
+                    maxLength={500}
                     value={blockButtonUrlDraft}
                     onChange={(e) => setBlockButtonUrlDraft(e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                    placeholder="#collection, /catalog ou https://..."
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                   />
+                  {blockButtonUrlDraft.trim() !== '' && !isSafeUrl(blockButtonUrlDraft) && (
+                    <p className="text-[11px] text-[#DC2626]">
+                      URL refusée (utilisez /, #, https://, mailto: ou tel:).
+                    </p>
+                  )}
                 </div>
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-[#52525B]">URL de l'image</label>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[#52525B]">URL de l’image</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {SHOP_TYPE_PRESETS[activeShopType].studioImages.map((opt) => (
+                    <button
+                      key={opt.url}
+                      type="button"
+                      onClick={() => setBlockImageUrlDraft(opt.url)}
+                      className={`px-2 py-1 text-[11px] rounded border cursor-pointer ${
+                        blockImageUrlDraft === opt.url
+                          ? 'border-[#1B4332] bg-[#1B4332]/10 text-[#1B4332] font-medium'
+                          : 'border-[#E6E4DE] text-[#52525B]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
                 <input
                   type="text"
+                  maxLength={500}
                   value={blockImageUrlDraft}
                   onChange={(e) => setBlockImageUrlDraft(e.target.value)}
                   className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                 />
+                {blockImageUrlDraft.trim() !== '' && !isSafeUrl(blockImageUrlDraft) && (
+                  <p className="text-[11px] text-[#DC2626]">
+                    URL d’image invalide ou non sécurisée.
+                  </p>
+                )}
               </div>
+
+              {/* Product Grid / Featured Products Settings */}
+              {(blockTypeDraft === 'productgrid' || blockTypeDraft === 'featuredproducts') && (
+                <div className="p-4 bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl space-y-3">
+                  <p className="text-xs font-semibold text-[#18181B]">
+                    Options d’affichage catalogue
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                    <label className="inline-flex items-center gap-2 text-xs text-[#18181B] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={
+                          blockSettingsDraft.onlyFeatured ??
+                          blockTypeDraft === 'featuredproducts'
+                        }
+                        onChange={(e) =>
+                          setBlockSettingsDraft((s) => ({
+                            ...s,
+                            onlyFeatured: e.target.checked,
+                          }))
+                        }
+                        className="rounded border-[#E6E4DE]"
+                      />
+                      Articles « Signature » uniquement
+                    </label>
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-[#71717A]">Filtrer catégorie</label>
+                      <select
+                        value={blockSettingsDraft.categoryFilter || 'Tous'}
+                        onChange={(e) =>
+                          setBlockSettingsDraft((s) => ({
+                            ...s,
+                            categoryFilter: e.target.value,
+                          }))
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#E6E4DE] rounded-lg"
+                      >
+                        <option value="Tous">Toutes les catégories</option>
+                        {Array.from(new Set(products.map((p) => p.category))).map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-[#71717A]">Nombre max d’articles</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        placeholder="Illimité"
+                        value={blockSettingsDraft.maxItems ?? ''}
+                        onChange={(e) =>
+                          setBlockSettingsDraft((s) => ({
+                            ...s,
+                            maxItems: e.target.value ? Math.max(1, Number(e.target.value)) : undefined,
+                          }))
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-[#E6E4DE] rounded-lg"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Nested Items Editor (FAQ, Testimonials, Opening Hours, Gallery, Category Grid, Blog) */}
+              {['faq', 'testimonials', 'openinghours', 'imagegallery', 'categorygrid', 'blogfeed'].includes(
+                blockTypeDraft,
+              ) && (
+                <div className="p-4 bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-[#18181B]">
+                      Éléments du bloc ({blockItemsDraft.length})
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBlockItemsDraft((prev) => [
+                          ...prev,
+                          createEmptyBlockItem(blockTypeDraft),
+                        ])
+                      }
+                      className="px-2.5 py-1 text-xs font-medium bg-[#18181B] text-white rounded-md cursor-pointer"
+                    >
+                      + Ajouter un élément
+                    </button>
+                  </div>
+
+                  {blockItemsDraft.length === 0 ? (
+                    <p className="text-xs text-[#71717A] text-center py-3">
+                      Aucun élément configuré.
+                    </p>
+                  ) : (
+                    <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
+                      {blockItemsDraft.map((item, itemIdx) => (
+                        <div
+                          key={item.id}
+                          className="p-3 bg-white border border-[#E6E4DE] rounded-lg space-y-2"
+                        >
+                          <div className="flex items-center justify-between text-[11px] text-[#71717A]">
+                            <span>Élément #{itemIdx + 1}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBlockItemsDraft((prev) =>
+                                  prev.filter((_, i) => i !== itemIdx),
+                                )
+                              }
+                              className="text-[#DC2626] hover:underline cursor-pointer"
+                            >
+                              Supprimer
+                            </button>
+                          </div>
+
+                          {blockTypeDraft === 'faq' && (
+                            <div className="space-y-2">
+                              <input
+                                type="text"
+                                placeholder="Question"
+                                value={item.question || ''}
+                                onChange={(e) =>
+                                  setBlockItemsDraft((prev) =>
+                                    prev.map((it, i) =>
+                                      i === itemIdx
+                                        ? { ...it, question: e.target.value }
+                                        : it,
+                                    ),
+                                  )
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                              />
+                              <textarea
+                                rows={2}
+                                placeholder="Réponse"
+                                value={item.answer || ''}
+                                onChange={(e) =>
+                                  setBlockItemsDraft((prev) =>
+                                    prev.map((it, i) =>
+                                      i === itemIdx
+                                        ? { ...it, answer: e.target.value }
+                                        : it,
+                                    ),
+                                  )
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded resize-none"
+                              />
+                            </div>
+                          )}
+
+                          {blockTypeDraft === 'testimonials' && (
+                            <div className="space-y-2">
+                              <div className="grid grid-cols-3 gap-2">
+                                <input
+                                  type="text"
+                                  placeholder="Auteur"
+                                  value={item.author || item.title || ''}
+                                  onChange={(e) =>
+                                    setBlockItemsDraft((prev) =>
+                                      prev.map((it, i) =>
+                                        i === itemIdx
+                                          ? {
+                                              ...it,
+                                              author: e.target.value,
+                                              title: e.target.value,
+                                            }
+                                          : it,
+                                      ),
+                                    )
+                                  }
+                                  className="col-span-2 px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                                />
+                                <select
+                                  value={item.rating || 5}
+                                  onChange={(e) =>
+                                    setBlockItemsDraft((prev) =>
+                                      prev.map((it, i) =>
+                                        i === itemIdx
+                                          ? { ...it, rating: Number(e.target.value) }
+                                          : it,
+                                      ),
+                                    )
+                                  }
+                                  className="px-2 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                                >
+                                  {[5, 4, 3, 2, 1].map((n) => (
+                                    <option key={n} value={n}>
+                                      {n}/5 ★
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <textarea
+                                rows={2}
+                                placeholder="Commentaire"
+                                value={item.description || ''}
+                                onChange={(e) =>
+                                  setBlockItemsDraft((prev) =>
+                                    prev.map((it, i) =>
+                                      i === itemIdx
+                                        ? { ...it, description: e.target.value }
+                                        : it,
+                                    ),
+                                  )
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded resize-none"
+                              />
+                            </div>
+                          )}
+
+                          {blockTypeDraft === 'openinghours' && (
+                            <div className="grid grid-cols-2 gap-2">
+                              <input
+                                type="text"
+                                placeholder="Jour (ex. Mardi - Samedi)"
+                                value={item.title || ''}
+                                onChange={(e) =>
+                                  setBlockItemsDraft((prev) =>
+                                    prev.map((it, i) =>
+                                      i === itemIdx
+                                        ? { ...it, title: e.target.value }
+                                        : it,
+                                    ),
+                                  )
+                                }
+                                className="px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Plage horaire (ex. 09:00 - 19:00)"
+                                value={item.description || ''}
+                                onChange={(e) =>
+                                  setBlockItemsDraft((prev) =>
+                                    prev.map((it, i) =>
+                                      i === itemIdx
+                                        ? { ...it, description: e.target.value }
+                                        : it,
+                                    ),
+                                  )
+                                }
+                                className="px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                              />
+                            </div>
+                          )}
+
+                          {['imagegallery', 'categorygrid', 'blogfeed'].includes(
+                            blockTypeDraft,
+                          ) && (
+                            <div className="space-y-2">
+                              <div className="grid grid-cols-2 gap-2">
+                                <input
+                                  type="text"
+                                  placeholder="Titre"
+                                  value={item.title || ''}
+                                  onChange={(e) =>
+                                    setBlockItemsDraft((prev) =>
+                                      prev.map((it, i) =>
+                                        i === itemIdx
+                                          ? { ...it, title: e.target.value }
+                                          : it,
+                                      ),
+                                    )
+                                  }
+                                  className="px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder={
+                                    blockTypeDraft === 'imagegallery'
+                                      ? 'URL image'
+                                      : 'Sous-titre / Date'
+                                  }
+                                  value={
+                                    blockTypeDraft === 'imagegallery'
+                                      ? item.imageUrl || ''
+                                      : item.subtitle || ''
+                                  }
+                                  onChange={(e) =>
+                                    setBlockItemsDraft((prev) =>
+                                      prev.map((it, i) =>
+                                        i === itemIdx
+                                          ? blockTypeDraft === 'imagegallery'
+                                            ? { ...it, imageUrl: e.target.value }
+                                            : { ...it, subtitle: e.target.value }
+                                          : it,
+                                      ),
+                                    )
+                                  }
+                                  className="px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                                />
+                              </div>
+                              <input
+                                type="text"
+                                placeholder="Description"
+                                value={item.description || ''}
+                                onChange={(e) =>
+                                  setBlockItemsDraft((prev) =>
+                                    prev.map((it, i) =>
+                                      i === itemIdx
+                                        ? { ...it, description: e.target.value }
+                                        : it,
+                                    ),
+                                  )
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="pt-3 border-t border-[#E6E4DE] flex justify-end gap-2">
@@ -2144,13 +3049,19 @@ export function OwnerDashboard({
                     subtitle: blockSubtitleDraft,
                     content: blockContentDraft,
                     buttonText: blockButtonTextDraft,
-                    buttonUrl: blockButtonUrlDraft,
-                    imageUrl: blockImageUrlDraft,
+                    buttonUrl: blockButtonUrlDraft.trim()
+                      ? sanitizeSafeUrl(blockButtonUrlDraft, '#collection')
+                      : '',
+                    imageUrl: blockImageUrlDraft.trim()
+                      ? sanitizeSafeUrl(blockImageUrlDraft, '')
+                      : '',
+                    items: blockItemsDraft,
+                    settings: blockSettingsDraft,
                   };
                   setEditingPageBlocks(copy);
                   setBlockModalOpen(false);
                 }}
-                className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326]"
+                className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] cursor-pointer"
               >
                 Appliquer les modifications
               </button>
