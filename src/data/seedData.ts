@@ -1659,27 +1659,47 @@ export async function migrateExistingStoreData(params: {
     return { syncedPublicProducts: 0, updatedPages: 0, createdHomepage: false };
   }
 
-  const batch = writeBatch(db);
+  const isValidDocId = (id: unknown): id is string =>
+    typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+  const safeOwnerUid = isValidDocId(ownerUid) ? ownerUid : 'owner';
 
   for (const prod of plan.productsToSyncPublic) {
+    if (!isValidDocId(prod.id)) continue;
     const pubRef = doc(db, 'public_products', prod.id);
     const existingPubSnap = await getDoc(pubRef).catch(() => null);
-    if (existingPubSnap?.exists()) {
-      const existingData = existingPubSnap.data() as {
-        active?: boolean;
-        price?: number;
-        ownerUid?: string;
-      };
-      if (
-        existingData.active === Boolean(prod.active) &&
-        existingData.price === prod.price
-      ) {
-        continue;
-      }
-      const pub = toPublicProduct({ ...prod, siteId: prod.siteId || siteId }, exposeExactStock);
-      batch.set(pubRef, {
-        siteId: pub.siteId || siteId,
-        ownerUid: existingData.ownerUid || prod.ownerUid || ownerUid,
+    const existingData = existingPubSnap?.exists()
+      ? (existingPubSnap.data() as {
+          active?: boolean;
+          price?: number;
+          ownerUid?: string;
+        })
+      : null;
+
+    if (
+      existingData &&
+      existingData.active === Boolean(prod.active) &&
+      existingData.price === prod.price
+    ) {
+      continue;
+    }
+
+    const pub = toPublicProduct(
+      {
+        ...prod,
+        siteId: prod.siteId || siteId,
+        ownerUid: isValidDocId(prod.ownerUid) ? prod.ownerUid : safeOwnerUid,
+      },
+      exposeExactStock,
+    );
+    const resolvedOwnerUid =
+      existingData?.ownerUid && isValidDocId(existingData.ownerUid)
+        ? existingData.ownerUid
+        : pub.ownerUid;
+
+    try {
+      await setDoc(pubRef, {
+        siteId: isValidDocId(pub.siteId) ? pub.siteId : siteId,
+        ownerUid: resolvedOwnerUid,
         name: pub.name,
         sku: pub.sku,
         category: pub.category,
@@ -1688,104 +1708,88 @@ export async function migrateExistingStoreData(params: {
         availability: pub.availability,
         publicStock: pub.publicStock,
         imageUrl: pub.imageUrl,
-        active: pub.active,
-        featured: pub.featured,
+        active: Boolean(pub.active),
+        featured: Boolean(pub.featured),
         ...(pub.variants ? { variants: pub.variants } : {}),
-        ...(prod.isDemo !== undefined ? { isDemo: prod.isDemo } : {}),
+        ...(typeof prod.isDemo === 'boolean' ? { isDemo: prod.isDemo } : {}),
         updatedAt: serverTimestamp(),
       });
       syncedPublicProducts += 1;
-      continue;
+    } catch (error) {
+      console.warn(`Migration public_products/${prod.id} skipped:`, error);
     }
-
-    const pub = toPublicProduct({ ...prod, siteId: prod.siteId || siteId }, exposeExactStock);
-    batch.set(pubRef, {
-      siteId: pub.siteId || siteId,
-      ownerUid: prod.ownerUid || ownerUid,
-      name: pub.name,
-      sku: pub.sku,
-      category: pub.category,
-      description: pub.description,
-      price: pub.price,
-      availability: pub.availability,
-      publicStock: pub.publicStock,
-      imageUrl: pub.imageUrl,
-      active: pub.active,
-      featured: pub.featured,
-      ...(pub.variants ? { variants: pub.variants } : {}),
-      ...(prod.isDemo !== undefined ? { isDemo: prod.isDemo } : {}),
-      updatedAt: serverTimestamp(),
-    });
-    syncedPublicProducts += 1;
   }
 
   for (const pg of plan.pagesToBackfillSiteId) {
+    if (!isValidDocId(pg.id)) continue;
     const safeTitle = sanitizeText(pg.title || 'Page', 100);
-    batch.update(doc(db, 'pages', pg.id), {
-      siteId,
-      title: safeTitle.length >= 2 ? safeTitle : 'Page',
-      slug: sanitizeSlug(pg.slug || pg.title || 'page', 60),
-      order: Math.max(0, Math.min(1000, Math.round(Number(pg.order) || 0))),
-      blocks: sanitizePageBlocksForStorage(pg.blocks || []),
-      ...(pg.id === plan.homepageToPromoteId ? { isHomepage: true, published: true } : {}),
-      updatedAt: serverTimestamp(),
-    });
-    updatedPages += 1;
+    try {
+      await updateDoc(doc(db, 'pages', pg.id), {
+        siteId,
+        title: safeTitle.length >= 2 ? safeTitle : 'Page',
+        slug: sanitizeSlug(pg.slug || pg.title || 'page', 60),
+        isHomepage:
+          pg.id === plan.homepageToPromoteId ? true : Boolean(pg.isHomepage),
+        published:
+          pg.id === plan.homepageToPromoteId ? true : Boolean(pg.published),
+        order: Math.max(0, Math.min(1000, Math.round(Number(pg.order) || 0))),
+        blocks: sanitizePageBlocksForStorage(pg.blocks || []),
+        updatedAt: serverTimestamp(),
+      });
+      updatedPages += 1;
+    } catch (error) {
+      console.warn(`Migration pages/${pg.id} skipped:`, error);
+    }
   }
 
   if (
     plan.homepageToPromoteId &&
+    isValidDocId(plan.homepageToPromoteId) &&
     !plan.pagesToBackfillSiteId.some((p) => p.id === plan.homepageToPromoteId)
   ) {
     const targetPg = pages.find((p) => p.id === plan.homepageToPromoteId);
     const safeTitle = sanitizeText(targetPg?.title || 'Accueil', 100);
-    batch.update(doc(db, 'pages', plan.homepageToPromoteId), {
-      title: safeTitle.length >= 2 ? safeTitle : 'Accueil',
-      slug: sanitizeSlug(targetPg?.slug || targetPg?.title || 'home', 60),
-      order: Math.max(0, Math.min(1000, Math.round(Number(targetPg?.order) || 0))),
-      blocks: sanitizePageBlocksForStorage(targetPg?.blocks || []),
-      isHomepage: true,
-      published: true,
-      updatedAt: serverTimestamp(),
-    });
-    updatedPages += 1;
+    try {
+      await updateDoc(doc(db, 'pages', plan.homepageToPromoteId), {
+        title: safeTitle.length >= 2 ? safeTitle : 'Accueil',
+        slug: sanitizeSlug(targetPg?.slug || targetPg?.title || 'home', 60),
+        order: Math.max(0, Math.min(1000, Math.round(Number(targetPg?.order) || 0))),
+        blocks: sanitizePageBlocksForStorage(targetPg?.blocks || []),
+        isHomepage: true,
+        published: true,
+        updatedAt: serverTimestamp(),
+      });
+      updatedPages += 1;
+    } catch (error) {
+      console.warn(`Migration homepage pages/${plan.homepageToPromoteId} skipped:`, error);
+    }
   }
 
   if (plan.needsDefaultHomepage) {
     const preset = SHOP_TYPE_PRESETS[shopType];
     const [homePage] = buildDefaultPagesForPreset(
-      ownerUid,
+      safeOwnerUid,
       preset,
       `${siteId}_${preset.id.slice(0, 3)}_migr`,
       siteId,
     );
-    batch.set(doc(db, 'pages', homePage.id), {
-      ownerUid,
-      siteId,
-      title: homePage.title,
-      slug: homePage.slug,
-      isHomepage: true,
-      published: true,
-      order: 0,
-      blocks: homePage.blocks,
-      isDemo: true,
-      updatedAt: serverTimestamp(),
-    });
-    createdHomepage = true;
-  }
-
-  if (
-    syncedPublicProducts === 0 &&
-    updatedPages === 0 &&
-    !createdHomepage
-  ) {
-    return { syncedPublicProducts: 0, updatedPages: 0, createdHomepage: false };
-  }
-
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'migration');
+    try {
+      await setDoc(doc(db, 'pages', homePage.id), {
+        ownerUid: safeOwnerUid,
+        siteId,
+        title: homePage.title,
+        slug: homePage.slug,
+        isHomepage: true,
+        published: true,
+        order: 0,
+        blocks: homePage.blocks,
+        isDemo: true,
+        updatedAt: serverTimestamp(),
+      });
+      createdHomepage = true;
+    } catch (error) {
+      console.warn(`Migration default homepage pages/${homePage.id} skipped:`, error);
+    }
   }
 
   return { syncedPublicProducts, updatedPages, createdHomepage };

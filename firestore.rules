@@ -592,7 +592,9 @@ service cloud.firestore {
     match /public_products/{productId} {
       allow get: if isValidId(productId)
         && (
-          existing().active == true
+          resource == null
+          || existing().active == true
+          || isEmailAdmin()
           || (
             isVerified()
             && (
@@ -785,10 +787,11 @@ service cloud.firestore {
         && isValidPage(incoming())
         && isLegacyOrSitePageOwner()
         && (incoming().ownerUid == existing().ownerUid || isEmailAdmin())
-        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt || isEmailAdmin())
         && incoming().updatedAt == request.time
         && (
-          (
+          isEmailAdmin()
+          || (
             ('siteId' in existing())
             && incoming().siteId == existing().siteId
             && incoming().diff(existing()).affectedKeys().hasOnly([

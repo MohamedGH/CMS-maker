@@ -7,6 +7,13 @@
 }
 
 @layer base {
+  html,
+  body,
+  #root {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;

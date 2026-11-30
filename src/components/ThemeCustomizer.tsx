@@ -127,16 +127,16 @@ export function ThemeCustomizer({
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Presets Gallery */}
-      <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-semibold text-[#18181B] flex items-center gap-2">
-              <Palette className="w-4 h-4 text-[#1B4332]" />
-              Thèmes & Identité Visuelle sans code
+      <div className="bg-white border border-[#E6E4DE] rounded-xl p-4 sm:p-6 space-y-5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-[#18181B] flex items-center gap-2 break-words">
+              <Palette className="w-4 h-4 text-[#1B4332] shrink-0" />
+              <span>Thèmes & Identité Visuelle sans code</span>
             </h2>
-            <p className="text-xs text-[#71717A]">
+            <p className="text-xs text-[#71717A] break-words">
               Sélectionnez un modèle ou personnalisez couleurs, typographies et mise en page en temps réel.
             </p>
           </div>
@@ -145,7 +145,7 @@ export function ThemeCustomizer({
               type="button"
               disabled={busy}
               onClick={() => void handleApplyCurrent()}
-              className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] disabled:opacity-50 cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] disabled:opacity-50 cursor-pointer w-full sm:w-auto shrink-0"
             >
               {busy ? 'Application...' : 'Publier le thème sur la vitrine'}
             </button>
@@ -158,7 +158,7 @@ export function ThemeCustomizer({
             return (
               <div
                 key={preset.id}
-                className={`border rounded-xl p-4 flex flex-col justify-between gap-3 transition-colors ${
+                className={`border rounded-xl p-4 flex flex-col justify-between gap-3 transition-colors min-w-0 ${
                   isSelected
                     ? 'border-[#1B4332] bg-[#FAF9F6]'
                     : 'border-[#E6E4DE] bg-white'
@@ -227,7 +227,7 @@ export function ThemeCustomizer({
 
       {/* Live Token Customizer + Live Preview Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-6">
+        <div className="lg:col-span-7 min-w-0 bg-white border border-[#E6E4DE] rounded-xl p-4 sm:p-6 space-y-6">
           <h3 className="text-sm font-semibold text-[#18181B]">
             Personnalisation détaillée
           </h3>
@@ -237,11 +237,11 @@ export function ThemeCustomizer({
             {colorFields.map((field) => {
               const val = String(draftTokens[field.key]);
               return (
-                <div key={field.key} className="space-y-1">
+                <div key={field.key} className="space-y-1 min-w-0">
                   <label className="text-xs font-medium text-[#52525B]">
                     {field.label}
                   </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <input
                       type="color"
                       disabled={!canEdit}
@@ -252,7 +252,7 @@ export function ThemeCustomizer({
                           [field.key]: e.target.value,
                         }))
                       }
-                      className="w-10 h-9 rounded border border-[#E6E4DE] cursor-pointer bg-white"
+                      className="w-10 h-9 rounded border border-[#E6E4DE] cursor-pointer bg-white shrink-0"
                     />
                     <input
                       type="text"
@@ -264,7 +264,7 @@ export function ThemeCustomizer({
                           [field.key]: e.target.value,
                         }))
                       }
-                      className="flex-1 px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                      className="flex-1 min-w-0 px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                     />
                   </div>
                 </div>
@@ -315,8 +315,8 @@ export function ThemeCustomizer({
           </div>
 
           {/* Layout tokens */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-[#E6E4DE]">
-            <div className="space-y-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-3 border-t border-[#E6E4DE]">
+            <div className="space-y-1 min-w-0">
               <label className="text-[11px] font-medium text-[#52525B]">
                 Largeur max
               </label>
@@ -400,9 +400,9 @@ export function ThemeCustomizer({
         </div>
 
         {/* Live Preview + Save / Import / Export */}
-        <div className="lg:col-span-5 space-y-6">
+        <div className="lg:col-span-5 min-w-0 space-y-6">
           <div
-            className="border rounded-xl p-6 space-y-4"
+            className="border rounded-xl p-4 sm:p-6 space-y-4 min-w-0"
             style={{
               ...themeToCssVars(draftTokens),
               backgroundColor: draftTokens.canvasBg,
@@ -411,11 +411,11 @@ export function ThemeCustomizer({
               fontFamily: draftTokens.bodyFont,
             }}
           >
-            <p className="text-[11px] uppercase tracking-wider" style={{ color: draftTokens.textMuted }}>
+            <p className="text-[11px] uppercase tracking-wider break-words" style={{ color: draftTokens.textMuted }}>
               Aperçu visuel en direct · {boutique.name}
             </p>
             <div
-              className="p-5 border space-y-3"
+              className="p-4 sm:p-5 border space-y-3 min-w-0"
               style={{
                 backgroundColor: draftTokens.surfaceBg,
                 borderColor: draftTokens.border,
@@ -428,17 +428,17 @@ export function ThemeCustomizer({
               }}
             >
               <h4
-                className="text-2xl font-semibold"
+                className="text-xl sm:text-2xl font-semibold break-words"
                 style={{ fontFamily: draftTokens.displayFont }}
               >
                 Titre éditorial de votre boutique
               </h4>
-              <p className="text-xs leading-relaxed" style={{ color: draftTokens.textMuted }}>
+              <p className="text-xs leading-relaxed break-words" style={{ color: draftTokens.textMuted }}>
                 {boutique.tagline}
               </p>
               <button
                 type="button"
-                className="px-4 py-2 text-xs font-semibold rounded-lg"
+                className="px-4 py-2 text-xs font-semibold rounded-lg max-w-full"
                 style={{
                   backgroundColor: draftTokens.accent,
                   color: draftTokens.accentText,
@@ -450,7 +450,7 @@ export function ThemeCustomizer({
           </div>
 
           {canEdit && (
-            <div className="bg-white border border-[#E6E4DE] rounded-xl p-5 space-y-4">
+            <div className="bg-white border border-[#E6E4DE] rounded-xl p-4 sm:p-5 space-y-4 min-w-0">
               <form onSubmit={(e) => void handleSaveAsPreset(e)} className="space-y-3">
                 <p className="text-xs font-semibold text-[#18181B]">
                   Enregistrer comme nouveau thème réutilisable
@@ -470,11 +470,11 @@ export function ThemeCustomizer({
                   placeholder="Courte description"
                   className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                 />
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                   <button
                     type="submit"
                     disabled={busy}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold bg-[#18181B] text-white rounded-lg cursor-pointer"
+                    className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold bg-[#18181B] text-white rounded-lg cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Enregistrer le thème
@@ -482,7 +482,7 @@ export function ThemeCustomizer({
                   <button
                     type="button"
                     onClick={handleExportJson}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-[#E6E4DE] rounded-lg hover:bg-[#FAF9F6] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-[#E6E4DE] rounded-lg hover:bg-[#FAF9F6] cursor-pointer shrink-0"
                   >
                     <Download className="w-3.5 h-3.5" />
                     JSON

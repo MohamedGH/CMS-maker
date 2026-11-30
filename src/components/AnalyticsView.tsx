@@ -195,16 +195,16 @@ export function AnalyticsView({
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Controls Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-1 p-1 bg-[#EAE8E1] rounded-lg w-fit">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
+        <div className="flex items-center gap-1 p-1 bg-[#EAE8E1] rounded-lg w-full sm:w-fit max-w-full overflow-x-auto">
           {([7, 14, 30] as const).map((days) => (
             <button
               key={days}
               type="button"
               onClick={() => setPeriodDays(days)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 periodDays === days
                   ? 'bg-white text-[#18181B] shadow-sm'
                   : 'text-[#52525B] hover:text-[#18181B]'
@@ -219,7 +219,7 @@ export function AnalyticsView({
           type="button"
           onClick={handleExportCsv}
           disabled={filteredSales.length === 0}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-white border border-[#E6E4DE] text-[#18181B] rounded-lg hover:bg-[#F1F0EC] disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer w-fit"
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-white border border-[#E6E4DE] text-[#18181B] rounded-lg hover:bg-[#F1F0EC] disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer w-fit shrink-0"
         >
           <Download className="w-4 h-4" />
           Exporter CSV ({filteredSales.length} lignes)
@@ -272,9 +272,9 @@ export function AnalyticsView({
       </div>
 
       {/* Daily Revenue & Margin Chart */}
-      <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
+      <div className="bg-white border border-[#E6E4DE] rounded-xl p-4 sm:p-6 space-y-5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
             <h3 className="text-sm font-semibold text-[#18181B]">
               Évolution quotidienne du chiffre d’affaires & marge
             </h3>
@@ -283,7 +283,7 @@ export function AnalyticsView({
             </p>
           </div>
           {activeHoverDay && (
-            <div className="flex items-center gap-4 text-xs font-mono tabular-nums bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg px-3 py-1.5">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg px-3 py-1.5 max-w-full">
               <span className="text-[#52525B]">{activeHoverDay.label}</span>
               <span className="font-semibold text-[#18181B]">
                 CA {formatCurrency(activeHoverDay.revenue)}
@@ -296,7 +296,7 @@ export function AnalyticsView({
           )}
         </div>
 
-        <div className="h-56 flex items-end gap-1.5 pt-4 border-b border-[#E6E4DE]">
+        <div className="h-56 flex items-end gap-0.5 sm:gap-1.5 pt-4 border-b border-[#E6E4DE] min-w-0">
           {dailySeries.map((day) => {
             const revHeightPct = Math.max(
               day.revenue > 0 ? 6 : 2,
@@ -312,7 +312,7 @@ export function AnalyticsView({
                 key={day.dateKey}
                 onMouseEnter={() => setHoveredDay(day.dateKey)}
                 onMouseLeave={() => setHoveredDay(null)}
-                className="flex-1 h-full flex flex-col justify-end items-center gap-1 group cursor-pointer"
+                className="flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-1 group cursor-pointer"
               >
                 <div className="w-full flex items-end justify-center gap-0.5 h-full">
                   <div
@@ -336,9 +336,9 @@ export function AnalyticsView({
             );
           })}
         </div>
-        <div className="flex items-center justify-between text-[11px] font-mono text-[#71717A] tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#71717A] tabular-nums">
           <span>{dailySeries[0]?.label}</span>
-          <div className="flex items-center gap-4 font-sans">
+          <div className="flex flex-wrap items-center gap-4 font-sans">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 bg-[#1B4332] rounded-xs inline-block" />
               Chiffre d’affaires
@@ -354,8 +354,8 @@ export function AnalyticsView({
 
       {/* Category & Channel Performance */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
-          <div className="flex items-center justify-between gap-4">
+        <div className="lg:col-span-7 min-w-0 bg-white border border-[#E6E4DE] rounded-xl p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-sm font-semibold text-[#18181B]">
               Performance par catégorie
             </h3>
@@ -388,8 +388,8 @@ export function AnalyticsView({
               Aucune vente enregistrée sur cette période.
             </p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            <div className="overflow-x-auto w-full min-w-0">
+              <table className="w-full min-w-[440px] text-sm">
                 <thead>
                   <tr className="border-b border-[#E6E4DE] text-xs text-[#71717A] text-left">
                     <th className="py-2.5 font-medium">Catégorie</th>
@@ -431,7 +431,7 @@ export function AnalyticsView({
           )}
         </div>
 
-        <div className="lg:col-span-5 bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-5">
+        <div className="lg:col-span-5 min-w-0 bg-white border border-[#E6E4DE] rounded-xl p-4 sm:p-6 space-y-5">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-[#18181B]">
               Répartition par canal de vente

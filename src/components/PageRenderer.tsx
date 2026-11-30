@@ -215,7 +215,7 @@ export function PageRenderer({
   };
 
   return (
-    <div className="space-y-12 pb-16">
+    <div className="space-y-8 sm:space-y-12 pb-12 sm:pb-16 min-w-0 w-full overflow-x-hidden">
       {blocks.map((block) => {
         const safeBtnUrl = sanitizeSafeUrl(block.buttonUrl, '#collection');
         const safeImgUrl = isSafeUrl(block.imageUrl) ? block.imageUrl : '';
@@ -231,12 +231,12 @@ export function PageRenderer({
               <section
                 key={block.id}
                 style={containerStyle}
-                className={`mx-auto px-6 ${sectionPadClass}`}
+                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
               >
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 items-stretch min-w-0">
                   <div
                     style={toneStyle}
-                    className="lg:col-span-6 flex flex-col justify-between border p-8 lg:p-12"
+                    className="lg:col-span-6 min-w-0 flex flex-col justify-between border p-5 sm:p-8 lg:p-12"
                   >
                     <div className="space-y-5">
                       {block.subtitle && (
@@ -253,13 +253,13 @@ export function PageRenderer({
                         </p>
                       )}
                       <h1
-                        className="text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-tight leading-[1.08] text-balance"
+                        className="text-2xl sm:text-4xl lg:text-5xl xl:text-6xl font-semibold tracking-tight leading-[1.08] text-balance break-words"
                         style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                       >
                         {block.title || boutique.name}
                       </h1>
                       <p
-                        className="text-base leading-relaxed"
+                        className="text-sm sm:text-base leading-relaxed break-words"
                         style={{
                           color: isAccentTone
                             ? 'var(--cms-accent-fg, #FFFFFF)'
@@ -273,7 +273,7 @@ export function PageRenderer({
 
                     {block.buttonText && (
                       <div
-                        className="pt-8 mt-8 border-t"
+                        className="pt-6 sm:pt-8 mt-6 sm:mt-8 border-t"
                         style={{ borderColor: 'var(--cms-border, #E6E4DE)' }}
                       >
                         <a
@@ -290,17 +290,17 @@ export function PageRenderer({
                                   color: 'var(--cms-accent-fg, #FFFFFF)',
                                 }
                           }
-                          className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold rounded-lg hover:opacity-90 transition-opacity whitespace-nowrap"
+                          className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 text-sm font-semibold rounded-lg hover:opacity-90 transition-opacity max-w-full text-center break-words"
                         >
-                          {block.buttonText}
-                          <ArrowRight className="w-4 h-4" />
+                          <span>{block.buttonText}</span>
+                          <ArrowRight className="w-4 h-4 shrink-0" />
                         </a>
                       </div>
                     )}
                   </div>
 
                   <div
-                    className="lg:col-span-6 min-h-[340px] lg:min-h-[440px] overflow-hidden border bg-[#F1F0EC]"
+                    className="lg:col-span-6 min-w-0 min-h-[240px] sm:min-h-[340px] lg:min-h-[440px] overflow-hidden border bg-[#F1F0EC]"
                     style={{
                       borderColor: 'var(--cms-border, #E6E4DE)',
                       borderRadius: 'var(--cms-radius, 0.75rem)',
@@ -326,15 +326,15 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`max-w-[900px] mx-auto px-6 ${sectionPadClass}`}
+                className={`max-w-[900px] mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
               >
                 <div
                   style={toneStyle}
-                  className="border p-8 lg:p-10 space-y-4"
+                  className="border p-5 sm:p-8 lg:p-10 space-y-4 min-w-0 break-words"
                 >
                   {block.title && (
                     <h2
-                      className="text-2xl lg:text-3xl font-semibold"
+                      className="text-xl sm:text-2xl lg:text-3xl font-semibold break-words"
                       style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                     >
                       {block.title}
@@ -342,7 +342,7 @@ export function PageRenderer({
                   )}
                   {block.subtitle && (
                     <p
-                      className="text-sm font-medium"
+                      className="text-sm font-medium break-words"
                       style={{
                         color: isAccentTone
                           ? 'var(--cms-accent-fg, #FFFFFF)'
@@ -353,7 +353,7 @@ export function PageRenderer({
                     </p>
                   )}
                   <div
-                    className="text-sm sm:text-base leading-relaxed whitespace-pre-line"
+                    className="text-sm sm:text-base leading-relaxed whitespace-pre-line break-words"
                     style={{
                       color: isAccentTone
                         ? 'var(--cms-accent-fg, #FFFFFF)'
@@ -371,12 +371,12 @@ export function PageRenderer({
               <section
                 key={block.id}
                 style={containerStyle}
-                className={`mx-auto px-6 ${sectionPadClass}`}
+                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
               >
-                <div className="space-y-3">
+                <div className="space-y-3 min-w-0">
                   {block.title && (
                     <h2
-                      className="text-2xl font-semibold text-center"
+                      className="text-xl sm:text-2xl font-semibold text-center break-words"
                       style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                     >
                       {block.title}
@@ -406,12 +406,12 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`max-w-[960px] mx-auto px-6 ${sectionPadClass}`}
+                className={`max-w-[960px] mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
               >
-                <div style={toneStyle} className="border p-6 lg:p-8 space-y-4">
+                <div style={toneStyle} className="border p-4 sm:p-6 lg:p-8 space-y-4 min-w-0">
                   {block.title && (
                     <h2
-                      className="text-2xl font-semibold"
+                      className="text-xl sm:text-2xl font-semibold break-words"
                       style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                     >
                       {block.title}
@@ -438,33 +438,33 @@ export function PageRenderer({
               <section
                 key={block.id}
                 style={containerStyle}
-                className={`mx-auto px-6 ${sectionPadClass} space-y-6`}
+                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} space-y-6 min-w-0`}
               >
                 {(block.title || block.subtitle) && (
-                  <div className="text-center space-y-1">
+                  <div className="text-center space-y-1 min-w-0">
                     {block.title && (
                       <h2
-                        className="text-3xl font-semibold"
+                        className="text-2xl sm:text-3xl font-semibold break-words"
                         style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                       >
                         {block.title}
                       </h2>
                     )}
                     {block.subtitle && (
-                      <p className="text-sm" style={{ color: 'var(--cms-muted, #52525B)' }}>
+                      <p className="text-sm break-words" style={{ color: 'var(--cms-muted, #52525B)' }}>
                         {block.subtitle}
                       </p>
                     )}
                   </div>
                 )}
-                <div className={`grid ${gridColsClass} gap-6`}>
+                <div className={`grid ${gridColsClass} gap-5 sm:gap-6 min-w-0`}>
                   {(block.items || []).map((item) => {
                     const itemImg = isSafeUrl(item.imageUrl) ? item.imageUrl : '';
                     return (
                       <figure
                         key={item.id}
                         style={toneStyle}
-                        className="border overflow-hidden"
+                        className="border overflow-hidden min-w-0"
                       >
                         <div className="aspect-[4/3] bg-[#F1F0EC]">
                           {itemImg && (
@@ -476,7 +476,7 @@ export function PageRenderer({
                           )}
                         </div>
                         {(item.title || item.description) && (
-                          <figcaption className="p-4 space-y-1 text-left">
+                          <figcaption className="p-4 space-y-1 text-left min-w-0 break-words">
                             {item.title && (
                               <p className="text-sm font-semibold">{item.title}</p>
                             )}
@@ -510,23 +510,23 @@ export function PageRenderer({
                 key={block.id}
                 id="collection"
                 style={containerStyle}
-                className={`mx-auto px-6 ${sectionPadClass}`}
+                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
               >
                 <div
-                  className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b"
+                  className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b min-w-0"
                   style={{ borderColor: 'var(--cms-border, #E6E4DE)' }}
                 >
-                  <div>
+                  <div className="min-w-0">
                     {block.subtitle && (
                       <p
-                        className="text-xs mb-1"
+                        className="text-xs mb-1 break-words"
                         style={{ color: 'var(--cms-muted, #71717A)' }}
                       >
                         {block.subtitle}
                       </p>
                     )}
                     <h2
-                      className="text-3xl font-semibold"
+                      className="text-2xl sm:text-3xl font-semibold break-words"
                       style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                     >
                       {block.title ||
@@ -540,12 +540,12 @@ export function PageRenderer({
                 {displayProducts.length === 0 ? (
                   <div
                     style={toneStyle}
-                    className="mt-8 border p-8 text-center text-sm"
+                    className="mt-8 border p-6 sm:p-8 text-center text-sm"
                   >
                     Aucun article disponible pour cette sélection.
                   </div>
                 ) : (
-                  <div className={`grid ${gridColsClass} gap-8 mt-8`}>
+                  <div className={`grid ${gridColsClass} gap-5 sm:gap-8 mt-6 sm:mt-8 min-w-0`}>
                     {displayProducts.map((product) => {
                       const orderable = isProductOrderable(product);
                       const hasVariants = Boolean(product.variants && product.variants.length > 0);
@@ -553,7 +553,7 @@ export function PageRenderer({
                         <article
                           key={product.id}
                           style={toneStyle}
-                          className="group border overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5 text-left"
+                          className="group border overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5 text-left min-w-0"
                         >
                           <button
                             type="button"
@@ -568,18 +568,18 @@ export function PageRenderer({
                             />
                           </button>
 
-                          <div className="p-6 flex-1 flex flex-col justify-between gap-4">
-                            <div>
+                          <div className="p-4 sm:p-6 flex-1 flex flex-col justify-between gap-4 min-w-0">
+                            <div className="min-w-0">
                               <div
-                                className="flex items-center justify-between gap-2 text-xs"
+                                className="flex flex-wrap items-center justify-between gap-2 text-xs min-w-0"
                                 style={{ color: 'var(--cms-muted, #71717A)' }}
                               >
-                                <span>
+                                <span className="min-w-0 break-words">
                                   {product.category} ·{' '}
                                   <span className="font-mono">{product.sku}</span>
                                 </span>
                                 {product.featured && (
-                                  <span className="text-[#9A6B2F] font-medium">
+                                  <span className="text-[#9A6B2F] font-medium shrink-0">
                                     Signature
                                   </span>
                                 )}
@@ -588,15 +588,15 @@ export function PageRenderer({
                               <button
                                 type="button"
                                 onClick={() => onSelectProduct?.(product)}
-                                className="mt-2 text-left block w-full cursor-pointer"
+                                className="mt-2 text-left block w-full cursor-pointer min-w-0"
                               >
-                                <h3 className="text-base font-semibold transition-colors">
+                                <h3 className="text-base font-semibold transition-colors break-words">
                                   {product.name}
                                 </h3>
                               </button>
 
                               <p
-                                className="mt-1.5 text-sm line-clamp-2 leading-relaxed"
+                                className="mt-1.5 text-sm line-clamp-2 leading-relaxed break-words"
                                 style={{ color: 'var(--cms-muted, #52525B)' }}
                               >
                                 {product.description}
@@ -609,10 +609,10 @@ export function PageRenderer({
                             </div>
 
                             <div
-                              className="pt-4 border-t space-y-2.5"
+                              className="pt-4 border-t space-y-2.5 min-w-0"
                               style={{ borderColor: 'var(--cms-border, #E6E4DE)' }}
                             >
-                              <div className="flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="font-mono text-[15px] font-semibold tabular-nums">
                                   {hasVariants ? 'À partir de ' : ''}
                                   {formatCurrency(product.price)}
@@ -671,27 +671,27 @@ export function PageRenderer({
               <section
                 key={block.id}
                 style={containerStyle}
-                className={`mx-auto px-6 ${sectionPadClass} space-y-6`}
+                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} space-y-6 min-w-0`}
               >
-                <div className="text-center space-y-1">
+                <div className="text-center space-y-1 min-w-0">
                   <h2
-                    className="text-3xl font-semibold"
+                    className="text-2xl sm:text-3xl font-semibold break-words"
                     style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                   >
                     {block.title || 'Nos rayons & savoir-faire'}
                   </h2>
                   {block.subtitle && (
-                    <p className="text-sm" style={{ color: 'var(--cms-muted, #52525B)' }}>
+                    <p className="text-sm break-words" style={{ color: 'var(--cms-muted, #52525B)' }}>
                       {block.subtitle}
                     </p>
                   )}
                 </div>
-                <div className={`grid ${gridColsClass} gap-6`}>
+                <div className={`grid ${gridColsClass} gap-5 sm:gap-6 min-w-0`}>
                   {(block.items || []).map((cat) => (
                     <div
                       key={cat.id}
                       style={toneStyle}
-                      className="border p-6 space-y-2 text-left"
+                      className="border p-5 sm:p-6 space-y-2 text-left min-w-0 break-words"
                     >
                       <h3 className="text-base font-semibold">{cat.title}</h3>
                       {cat.description && (
@@ -713,24 +713,24 @@ export function PageRenderer({
               <section
                 key={block.id}
                 style={containerStyle}
-                className={`mx-auto px-6 ${sectionPadClass}`}
+                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
               >
-                <div style={toneStyle} className="border p-8 lg:p-10 space-y-8">
-                  <div className="text-center max-w-xl mx-auto space-y-2">
+                <div style={toneStyle} className="border p-5 sm:p-8 lg:p-10 space-y-6 sm:space-y-8 min-w-0">
+                  <div className="text-center max-w-xl mx-auto space-y-2 min-w-0">
                     <h2
-                      className="text-3xl font-semibold"
+                      className="text-2xl sm:text-3xl font-semibold break-words"
                       style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                     >
                       {block.title || 'Témoignages'}
                     </h2>
                     {block.subtitle && (
-                      <p className="text-sm" style={{ color: 'var(--cms-muted, #52525B)' }}>
+                      <p className="text-sm break-words" style={{ color: 'var(--cms-muted, #52525B)' }}>
                         {block.subtitle}
                       </p>
                     )}
                   </div>
 
-                  <div className={`grid ${gridColsClass} gap-6`}>
+                  <div className={`grid ${gridColsClass} gap-5 sm:gap-6 min-w-0`}>
                     {(block.items || []).map((item) => (
                       <div
                         key={item.id}
@@ -739,9 +739,9 @@ export function PageRenderer({
                           borderColor: 'var(--cms-border, #E6E4DE)',
                           borderRadius: 'var(--cms-radius, 0.75rem)',
                         }}
-                        className="border p-6 space-y-4 flex flex-col justify-between text-left"
+                        className="border p-5 sm:p-6 space-y-4 flex flex-col justify-between text-left min-w-0 break-words"
                       >
-                        <div className="space-y-3">
+                        <div className="space-y-3 min-w-0">
                           <div className="flex items-center gap-1 text-[#9A6B2F]">
                             {Array.from({
                               length: Math.min(5, Math.max(1, item.rating || 5)),
@@ -750,14 +750,14 @@ export function PageRenderer({
                             ))}
                           </div>
                           <p
-                            className="text-sm leading-relaxed italic"
+                            className="text-sm leading-relaxed italic break-words"
                             style={{ color: 'var(--cms-muted, #52525B)' }}
                           >
                             « {item.description} »
                           </p>
                         </div>
                         <p
-                          className="text-xs font-semibold pt-3 border-t"
+                          className="text-xs font-semibold pt-3 border-t break-words"
                           style={{ borderColor: 'var(--cms-border, #E6E4DE)' }}
                         >
                           {item.author || item.title || 'Témoignage'}
@@ -773,16 +773,16 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`max-w-[900px] mx-auto px-6 ${sectionPadClass}`}
+                className={`max-w-[900px] mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
               >
-                <div style={toneStyle} className="border p-8 lg:p-10 space-y-6">
+                <div style={toneStyle} className="border p-5 sm:p-8 lg:p-10 space-y-6 min-w-0">
                   <h2
-                    className="text-3xl font-semibold text-center"
+                    className="text-2xl sm:text-3xl font-semibold text-center break-words"
                     style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                   >
                     {block.title || 'Questions fréquentes'}
                   </h2>
-                  <div className="space-y-4">
+                  <div className="space-y-4 min-w-0">
                     {(block.items || []).map((faq) => (
                       <div
                         key={faq.id}
@@ -791,17 +791,19 @@ export function PageRenderer({
                           borderColor: 'var(--cms-border, #E6E4DE)',
                           borderRadius: 'var(--cms-radius, 0.75rem)',
                         }}
-                        className="p-5 border space-y-2 text-left"
+                        className="p-4 sm:p-5 border space-y-2 text-left min-w-0 break-words"
                       >
-                        <h3 className="text-sm font-semibold flex items-center gap-2">
+                        <h3 className="text-sm font-semibold flex items-start gap-2 min-w-0 break-words">
                           <HelpCircle
-                            className="w-4 h-4 shrink-0"
+                            className="w-4 h-4 shrink-0 mt-0.5"
                             style={{ color: 'var(--cms-accent, #1B4332)' }}
                           />
-                          {faq.question || faq.title}
+                          <span className="min-w-0 break-words">
+                            {faq.question || faq.title}
+                          </span>
                         </h3>
                         <p
-                          className="text-xs sm:text-sm leading-relaxed pl-6"
+                          className="text-xs sm:text-sm leading-relaxed pl-0 sm:pl-6 break-words"
                           style={{ color: 'var(--cms-muted, #52525B)' }}
                         >
                           {faq.answer || faq.description}
@@ -817,11 +819,11 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`max-w-[900px] mx-auto px-6 ${sectionPadClass}`}
+                className={`max-w-[900px] mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
               >
-                <div style={toneStyle} className="border p-8 lg:p-10 space-y-6">
+                <div style={toneStyle} className="border p-5 sm:p-8 lg:p-10 space-y-6 min-w-0">
                   <h2
-                    className="text-2xl font-semibold text-center"
+                    className="text-xl sm:text-2xl font-semibold text-center break-words"
                     style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                   >
                     {block.title || 'Horaires d’ouverture'}
@@ -835,20 +837,20 @@ export function PageRenderer({
                     </p>
                   ) : (
                     <div
-                      className="max-w-md mx-auto divide-y"
+                      className="max-w-md mx-auto divide-y min-w-0"
                       style={{ borderColor: 'var(--cms-border, #E6E4DE)' }}
                     >
                       {(block.items || []).map((hr) => (
                         <div
                           key={hr.id}
-                          className="py-3 flex items-center justify-between text-sm"
+                          className="py-3 flex flex-wrap items-center justify-between gap-2 text-sm min-w-0"
                         >
-                          <span className="font-medium flex items-center gap-2">
-                            <Clock className="w-4 h-4 opacity-60" />
-                            {hr.title}
+                          <span className="font-medium flex items-center gap-2 min-w-0 break-words">
+                            <Clock className="w-4 h-4 opacity-60 shrink-0" />
+                            <span className="min-w-0 break-words">{hr.title}</span>
                           </span>
                           <span
-                            className="font-mono tabular-nums"
+                            className="font-mono tabular-nums break-words"
                             style={{ color: 'var(--cms-muted, #52525B)' }}
                           >
                             {hr.description}
@@ -865,16 +867,16 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`max-w-[900px] mx-auto px-6 ${sectionPadClass}`}
+                className={`max-w-[900px] mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
               >
-                <div style={toneStyle} className="border p-8 space-y-3">
+                <div style={toneStyle} className="border p-5 sm:p-8 space-y-3 min-w-0 break-words">
                   <div
-                    className="flex items-center gap-2"
+                    className="flex items-center gap-2 min-w-0"
                     style={{ color: 'var(--cms-accent, #1B4332)' }}
                   >
-                    <MapPin className="w-5 h-5" />
+                    <MapPin className="w-5 h-5 shrink-0" />
                     <h2
-                      className="text-2xl font-semibold"
+                      className="text-xl sm:text-2xl font-semibold break-words"
                       style={{
                         fontFamily: 'var(--cms-font-display, Georgia, serif)',
                         color: 'var(--cms-text, #18181B)',
@@ -883,7 +885,7 @@ export function PageRenderer({
                       {block.title || 'Nous situer'}
                     </h2>
                   </div>
-                  <p className="text-sm" style={{ color: 'var(--cms-muted, #52525B)' }}>
+                  <p className="text-sm break-words" style={{ color: 'var(--cms-muted, #52525B)' }}>
                     {block.content || boutique.city}
                   </p>
                 </div>
@@ -895,27 +897,27 @@ export function PageRenderer({
               <section
                 key={block.id}
                 style={containerStyle}
-                className={`mx-auto px-6 ${sectionPadClass} space-y-6`}
+                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} space-y-6 min-w-0`}
               >
-                <div className="space-y-1">
+                <div className="space-y-1 min-w-0">
                   <h2
-                    className="text-3xl font-semibold"
+                    className="text-2xl sm:text-3xl font-semibold break-words"
                     style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                   >
                     {block.title || 'Actualités & Savoir-faire'}
                   </h2>
                   {block.subtitle && (
-                    <p className="text-sm" style={{ color: 'var(--cms-muted, #52525B)' }}>
+                    <p className="text-sm break-words" style={{ color: 'var(--cms-muted, #52525B)' }}>
                       {block.subtitle}
                     </p>
                   )}
                 </div>
-                <div className={`grid ${gridColsClass} gap-6`}>
+                <div className={`grid ${gridColsClass} gap-5 sm:gap-6 min-w-0`}>
                   {(block.items || []).map((post) => (
                     <article
                       key={post.id}
                       style={toneStyle}
-                      className="border p-6 space-y-2 text-left"
+                      className="border p-5 sm:p-6 space-y-2 text-left min-w-0 break-words"
                     >
                       {post.subtitle && (
                         <p
@@ -944,17 +946,17 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`max-w-[800px] mx-auto px-6 ${sectionPadClass}`}
+                className={`max-w-[800px] mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
               >
-                <div style={toneStyle} className="border p-8 lg:p-10 space-y-6 text-left">
-                  <div className="text-center space-y-2">
+                <div style={toneStyle} className="border p-5 sm:p-8 lg:p-10 space-y-6 text-left min-w-0">
+                  <div className="text-center space-y-2 min-w-0">
                     <h2
-                      className="text-3xl font-semibold"
+                      className="text-2xl sm:text-3xl font-semibold break-words"
                       style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                     >
                       {block.title || 'Contactez-nous'}
                     </h2>
-                    <p className="text-sm" style={{ color: 'var(--cms-muted, #52525B)' }}>
+                    <p className="text-sm break-words" style={{ color: 'var(--cms-muted, #52525B)' }}>
                       {boutique.city}
                     </p>
                   </div>
@@ -1060,7 +1062,7 @@ export function PageRenderer({
               <section
                 key={block.id}
                 style={containerStyle}
-                className={`mx-auto px-6 ${sectionPadClass}`}
+                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
               >
                 <div
                   style={{
@@ -1068,15 +1070,15 @@ export function PageRenderer({
                     color: 'var(--cms-accent-fg, #FFFFFF)',
                     borderRadius: 'var(--cms-radius, 1rem)',
                   }}
-                  className="p-8 lg:p-12 text-center space-y-6"
+                  className="p-6 sm:p-8 lg:p-12 text-center space-y-6 min-w-0"
                 >
                   <h2
-                    className="text-3xl sm:text-4xl font-semibold tracking-tight"
+                    className="text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight break-words"
                     style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
                   >
                     {block.title || 'Prêt à commander vos articles favoris ?'}
                   </h2>
-                  <p className="text-sm sm:text-base opacity-85 max-w-xl mx-auto leading-relaxed">
+                  <p className="text-sm sm:text-base opacity-85 max-w-xl mx-auto leading-relaxed break-words">
                     {block.content || boutique.tagline}
                   </p>
                   <a
@@ -1086,10 +1088,10 @@ export function PageRenderer({
                       backgroundColor: 'var(--cms-surface, #FFFFFF)',
                       color: 'var(--cms-accent, #1B4332)',
                     }}
-                    className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold rounded-lg hover:opacity-95 transition-opacity"
+                    className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 text-sm font-semibold rounded-lg hover:opacity-95 transition-opacity max-w-full break-words"
                   >
-                    {block.buttonText || 'Voir le catalogue'}
-                    <ArrowRight className="w-4 h-4" />
+                    <span>{block.buttonText || 'Voir le catalogue'}</span>
+                    <ArrowRight className="w-4 h-4 shrink-0" />
                   </a>
                 </div>
               </section>
@@ -1097,8 +1099,8 @@ export function PageRenderer({
 
           default:
             return (
-              <div key={block.id} style={containerStyle} className="mx-auto px-6 py-4">
-                <div style={toneStyle} className="p-4 border text-xs">
+              <div key={block.id} style={containerStyle} className="mx-auto px-4 sm:px-6 py-4 min-w-0">
+                <div style={toneStyle} className="p-4 border text-xs break-words">
                   Section [{block.type}] : {block.title || 'Sans titre'}
                 </div>
               </div>

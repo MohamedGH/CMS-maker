@@ -131,23 +131,23 @@ export function TeamManager({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {errorMsg && (
-        <div className="p-3 bg-[#DC2626]/5 border border-[#DC2626]/20 rounded-lg text-xs text-[#DC2626]">
+        <div className="p-3 bg-[#DC2626]/5 border border-[#DC2626]/20 rounded-lg text-xs text-[#DC2626] break-words">
           {errorMsg}
         </div>
       )}
 
       {/* Multi-Boutiques Workspace Switcher & Creation */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-6 bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
+        <div className="lg:col-span-6 min-w-0 bg-white border border-[#E6E4DE] rounded-xl p-4 sm:p-6 space-y-4">
           <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-[#1B4332]" />
+            <Building2 className="w-4 h-4 text-[#1B4332] shrink-0" />
             <h2 className="text-base font-semibold text-[#18181B]">
               Boutiques gérées ({accessibleBoutiques.length})
             </h2>
           </div>
-          <p className="text-xs text-[#71717A]">
+          <p className="text-xs text-[#71717A] break-words">
             Chaque boutique dispose de son propre catalogue, ses stocks, ses pages, son thème, sa médiathèque et son équipe isolée.
           </p>
 
@@ -157,17 +157,17 @@ export function TeamManager({
               return (
                 <div
                   key={b.id}
-                  className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 ${
+                  className={`p-3.5 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 min-w-0 ${
                     isCurrent
                       ? 'border-[#1B4332] bg-[#FAF9F6]'
                       : 'border-[#E6E4DE] bg-white'
                   }`}
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-[#18181B] truncate">
                       {b.name}
                     </p>
-                    <p className="text-[11px] font-mono text-[#71717A]">
+                    <p className="text-[11px] font-mono text-[#71717A] truncate">
                       {b.id === 'main' ? '/ (principale)' : `/s/${b.id}`} · {b.city}
                     </p>
                   </div>
@@ -175,7 +175,7 @@ export function TeamManager({
                     type="button"
                     disabled={isCurrent}
                     onClick={() => onSwitchSite(b.id)}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer shrink-0 ${
                       isCurrent
                         ? 'bg-[#1B4332] text-white'
                         : 'bg-[#FAF9F6] border border-[#E6E4DE] text-[#18181B] hover:bg-[#F1F0EC]'
@@ -189,7 +189,7 @@ export function TeamManager({
           </div>
         </div>
 
-        <div className="lg:col-span-6 bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
+        <div className="lg:col-span-6 min-w-0 bg-white border border-[#E6E4DE] rounded-xl p-4 sm:p-6 space-y-4">
           <h3 className="text-sm font-semibold text-[#18181B] flex items-center gap-2">
             <Plus className="w-4 h-4 text-[#1B4332]" />
             Créer une nouvelle boutique indépendante
@@ -294,12 +294,12 @@ export function TeamManager({
       </div>
 
       {/* RBAC Team Management for active boutique */}
-      <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-5">
+      <div className="bg-white border border-[#E6E4DE] rounded-xl p-4 sm:p-6 space-y-5 min-w-0">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-[#18181B] flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#1B4332]" />
-              Équipe & Permissions RBAC · {activeBoutique.name}
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-[#18181B] flex items-center gap-2 break-words">
+              <ShieldCheck className="w-4 h-4 text-[#1B4332] shrink-0" />
+              <span className="break-words">Équipe & Permissions RBAC · {activeBoutique.name}</span>
             </h2>
             <p className="text-xs text-[#71717A]">
               Votre rôle actuel sur ce site :{' '}
@@ -388,8 +388,8 @@ export function TeamManager({
         )}
 
         {/* Members Table */}
-        <div className="overflow-x-auto border border-[#E6E4DE] rounded-xl">
-          <table className="w-full text-xs">
+        <div className="overflow-x-auto border border-[#E6E4DE] rounded-xl w-full min-w-0">
+          <table className="w-full min-w-[540px] text-xs">
             <thead>
               <tr className="bg-[#FAF9F6] border-b border-[#E6E4DE] text-left text-[#71717A]">
                 <th className="py-2.5 px-4 font-medium">Collaborateur</th>

@@ -206,25 +206,25 @@ export function MediaLibrary({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
+    <div className="space-y-6 min-w-0">
+      <div className="bg-white border border-[#E6E4DE] rounded-xl p-4 sm:p-6 space-y-5 min-w-0">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 min-w-0">
+          <div className="min-w-0">
             <h2 className="text-base font-semibold text-[#18181B]">
               Médiathèque Cloud ({assets.length})
             </h2>
-            <p className="text-xs text-[#71717A]">
+            <p className="text-xs text-[#71717A] break-words">
               Images optimisées automatiquement en WebP avant stockage cloud persistant, vidéos et documents PDF.
             </p>
           </div>
 
           {canEdit && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               <select
                 value={uploadFolder}
                 onChange={(e) => setUploadFolder(e.target.value)}
                 aria-label="Dossier de destination"
-                className="px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                className="px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg max-w-full"
               >
                 {folders.map((f) => (
                   <option key={f} value={f}>
@@ -274,8 +274,8 @@ export function MediaLibrary({
         )}
 
         {/* Filters */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2 border-t border-[#E6E4DE]">
-          <div className="relative flex-1 max-w-sm">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2 border-t border-[#E6E4DE] min-w-0">
+          <div className="relative flex-1 min-w-0 w-full md:max-w-sm">
             <Search className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="search"
@@ -286,8 +286,8 @@ export function MediaLibrary({
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+            <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto max-w-full min-w-0">
               {(
                 [
                   { id: 'all', label: 'Tous types' },
@@ -300,7 +300,7 @@ export function MediaLibrary({
                   key={t.id}
                   type="button"
                   onClick={() => setTypeFilter(t.id)}
-                  className={`px-2.5 py-1 text-xs rounded-md cursor-pointer ${
+                  className={`px-2.5 py-1 text-xs rounded-md cursor-pointer whitespace-nowrap shrink-0 ${
                     typeFilter === t.id
                       ? 'bg-white text-[#18181B] font-medium shadow-sm'
                       : 'text-[#52525B]'
@@ -477,13 +477,13 @@ export function MediaLibrary({
 
       {/* Add external URL Modal */}
       {showUrlModal && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#E6E4DE] rounded-xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#18181B]">
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-white border border-[#E6E4DE] rounded-xl max-w-md w-full max-h-[92vh] overflow-y-auto p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[#18181B] min-w-0 truncate">
                 Ajouter un média par URL
               </h3>
-              <button type="button" onClick={() => setShowUrlModal(false)}>
+              <button type="button" onClick={() => setShowUrlModal(false)} className="shrink-0">
                 <X className="w-4 h-4 text-[#71717A]" />
               </button>
             </div>
@@ -511,11 +511,11 @@ export function MediaLibrary({
                 placeholder="Texte alternatif (accessibilité & SEO)"
                 className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
               />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select
                   value={extFolder}
                   onChange={(e) => setExtFolder(e.target.value)}
-                  className="px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                 >
                   {folders.map((f) => (
                     <option key={f} value={f}>
@@ -528,7 +528,7 @@ export function MediaLibrary({
                   value={extTags}
                   onChange={(e) => setExtTags(e.target.value)}
                   placeholder="Tags (séparés par virgules)"
-                  className="px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
@@ -554,13 +554,13 @@ export function MediaLibrary({
 
       {/* Inspect & Edit Metadata Modal */}
       {inspectAsset && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#E6E4DE] rounded-xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#18181B]">
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-white border border-[#E6E4DE] rounded-xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[#18181B] min-w-0 truncate">
                 Prévisualisation & Métadonnées
               </h3>
-              <button type="button" onClick={() => setInspectAsset(null)}>
+              <button type="button" onClick={() => setInspectAsset(null)} className="shrink-0">
                 <X className="w-4 h-4 text-[#71717A]" />
               </button>
             </div>
@@ -597,20 +597,20 @@ export function MediaLibrary({
                   className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="text"
                   value={editFolder}
                   onChange={(e) => setEditFolder(e.target.value)}
                   placeholder="Dossier"
-                  className="px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                 />
                 <input
                   type="text"
                   value={editTags}
                   onChange={(e) => setEditTags(e.target.value)}
                   placeholder="Tags"
-                  className="px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
@@ -651,16 +651,16 @@ export function MediaPickerModal({
 }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl max-w-5xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold text-[#18181B]">
+    <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div className="bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl max-w-5xl w-full max-h-[92vh] overflow-y-auto p-3 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm sm:text-base font-semibold text-[#18181B] min-w-0 truncate">
             Choisir un média depuis la médiathèque
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-[#52525B] hover:text-[#18181B]"
+            className="p-1.5 text-[#52525B] hover:text-[#18181B] shrink-0"
           >
             <X className="w-5 h-5" />
           </button>

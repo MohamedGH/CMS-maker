@@ -640,7 +640,7 @@ export function StorefrontView({
         color: themeTokens.textPrimary,
         fontFamily: themeTokens.bodyFont,
       }}
-      className="min-h-screen flex flex-col"
+      className="min-h-screen flex flex-col overflow-x-clip min-w-0"
     >
       {/* Optional slim promotional bar controlled by Promotions module */}
       {promotionsEnabled && !promoDismissed && modules.promotions?.promoCode && (
@@ -649,9 +649,9 @@ export function StorefrontView({
             backgroundColor: themeTokens.accent,
             color: themeTokens.accentText,
           }}
-          className="h-9 px-4 flex items-center justify-center relative text-xs"
+          className="min-h-9 py-1.5 px-4 flex items-center justify-center relative text-xs"
         >
-          <p className="truncate">
+          <p className="truncate pr-7 text-center">
             Offre privilège : -{modules.promotions.promoDiscountPct || 10}% sur la commande avec le code{' '}
             <span className="font-mono font-semibold tracking-wide">
               {modules.promotions.promoCode}
@@ -661,7 +661,7 @@ export function StorefrontView({
             type="button"
             onClick={() => setPromoDismissed(true)}
             aria-label="Fermer le bandeau promotionnel"
-            className="absolute right-4 p-1 opacity-80 hover:opacity-100 transition-opacity"
+            className="absolute right-3 top-1/2 -translate-y-1/2 p-1 opacity-80 hover:opacity-100 transition-opacity"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -670,13 +670,13 @@ export function StorefrontView({
 
       {stripeBanner && (
         <div
-          className={`px-4 py-2.5 text-xs flex items-center justify-center gap-3 border-b ${
+          className={`px-4 py-2.5 text-xs flex items-center justify-center gap-3 border-b min-w-0 ${
             stripeBanner === 'success'
               ? 'bg-[#16A34A]/10 text-[#16A34A] border-[#16A34A]/20'
               : 'bg-[#D97706]/10 text-[#D97706] border-[#D97706]/20'
           }`}
         >
-          <span>
+          <span className="min-w-0 break-words text-center">
             {stripeBanner === 'success'
               ? 'Paiement Stripe reçu ! Merci pour votre commande.'
               : 'Paiement Stripe annulé. Votre panier reste disponible si besoin.'}
@@ -685,6 +685,7 @@ export function StorefrontView({
             type="button"
             onClick={() => setStripeBanner(null)}
             aria-label="Fermer la notification"
+            className="shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -701,7 +702,7 @@ export function StorefrontView({
       >
         <div
           style={{ maxWidth: 'var(--cms-container, 1280px)' }}
-          className="mx-auto px-6 h-16 flex items-center justify-between gap-8"
+          className="mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-6 min-w-0"
         >
           <a
             href={homePath}
@@ -710,7 +711,7 @@ export function StorefrontView({
               onNavigate(homePath);
             }}
             style={{ fontFamily: themeTokens.displayFont, color: themeTokens.textPrimary }}
-            className="text-2xl font-semibold tracking-tight whitespace-nowrap shrink-0"
+            className="text-lg sm:text-2xl font-semibold tracking-tight truncate min-w-0 max-w-[52vw] sm:max-w-[240px] lg:max-w-none"
           >
             {boutique.name}
           </a>
@@ -718,7 +719,7 @@ export function StorefrontView({
           {themeTokens.headerStyle !== 'minimal' && (
             <nav
               style={{ color: themeTokens.textMuted }}
-              className="hidden md:flex items-center gap-7 text-sm font-medium"
+              className="hidden md:flex items-center gap-4 lg:gap-7 text-sm font-medium min-w-0 overflow-x-auto"
             >
               {headerNavLinks.map((link) => {
                 const isCurrent =
@@ -756,7 +757,7 @@ export function StorefrontView({
             </nav>
           )}
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {isPersistedStore && accessibleBoutiques.length > 1 && (
               <select
                 aria-label="Changer de boutique"
@@ -770,7 +771,7 @@ export function StorefrontView({
                   backgroundColor: themeTokens.surfaceBg,
                   color: themeTokens.textPrimary,
                 }}
-                className="hidden sm:block px-2.5 py-1.5 text-xs border rounded-lg"
+                className="hidden sm:block px-2.5 py-1.5 text-xs border rounded-lg max-w-[160px] truncate"
               >
                 {accessibleBoutiques.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -788,9 +789,9 @@ export function StorefrontView({
                   backgroundColor: themeTokens.accent,
                   color: themeTokens.accentText,
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <ShoppingBag className="w-4 h-4" />
+                <ShoppingBag className="w-4 h-4 shrink-0" />
                 <span className="tabular-nums">Panier ({cartCount})</span>
               </button>
             ) : (
@@ -801,10 +802,11 @@ export function StorefrontView({
                   backgroundColor: themeTokens.accent,
                   color: themeTokens.accentText,
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Store className="w-4 h-4" />
-                <span>Gérer la boutique</span>
+                <Store className="w-4 h-4 shrink-0" />
+                <span className="hidden xs:inline">Gérer la boutique</span>
+                <span className="xs:hidden">Gérer</span>
               </button>
             )}
           </div>
@@ -813,7 +815,7 @@ export function StorefrontView({
         {headerNavLinks.length > 1 && (
           <div
             style={{ borderColor: themeTokens.border, color: themeTokens.textMuted }}
-            className="md:hidden border-t px-6 py-2 flex items-center gap-4 overflow-x-auto text-xs font-medium"
+            className="md:hidden border-t px-4 sm:px-6 py-2 flex items-center gap-4 overflow-x-auto text-xs font-medium w-full max-w-full"
           >
             {headerNavLinks.map((link) => (
               <a
@@ -834,16 +836,16 @@ export function StorefrontView({
         )}
       </header>
 
-      <main id="top" className="flex-1">
+      <main id="top" className="flex-1 min-w-0">
         {isNotFoundPage ? (
-          <section className="max-w-[720px] mx-auto px-6 py-20">
+          <section className="max-w-[720px] mx-auto px-4 sm:px-6 py-12 sm:py-20">
             <div
               style={{
                 backgroundColor: themeTokens.surfaceBg,
                 borderColor: themeTokens.border,
                 borderRadius: 'var(--cms-radius, 0.75rem)',
               }}
-              className="border p-10 text-center space-y-5"
+              className="border p-6 sm:p-10 text-center space-y-5"
             >
               <p
                 className="text-xs font-mono uppercase tracking-wider"
@@ -884,20 +886,20 @@ export function StorefrontView({
             </div>
           </section>
         ) : activePage?.blocks && activePage.blocks.length > 0 ? (
-          <div className="space-y-6">
+          <div className="space-y-6 min-w-0">
             {!isPersistedStore && onSelectPreviewShopType && (
               <div
                 style={{ maxWidth: 'var(--cms-container, 1280px)' }}
-                className="mx-auto px-6 pt-6"
+                className="mx-auto px-4 sm:px-6 pt-4 sm:pt-6 min-w-0"
               >
                 <div
                   style={{ borderColor: themeTokens.border }}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b min-w-0"
                 >
-                  <span className="text-xs" style={{ color: themeTokens.textMuted }}>
+                  <span className="text-xs shrink-0" style={{ color: themeTokens.textMuted }}>
                     Explorer les modèles de boutique par métier :
                   </span>
-                  <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto">
+                  <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto max-w-full min-w-0">
                     {SHOP_TYPE_LIST.map((item) => (
                       <button
                         key={item.id}
@@ -939,32 +941,32 @@ export function StorefrontView({
         ) : (
           <section
             style={{ maxWidth: 'var(--cms-container, 1280px)' }}
-            className="mx-auto px-6 py-10 space-y-6"
+            className="mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6 min-w-0"
           >
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-[#E6E4DE]">
-              <div>
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-[#E6E4DE] min-w-0">
+              <div className="min-w-0">
                 <h1
                   style={{ fontFamily: themeTokens.displayFont }}
-                  className="text-3xl font-semibold"
+                  className="text-2xl sm:text-3xl font-semibold break-words"
                 >
                   {boutique.name}
                 </h1>
-                <p className="text-sm mt-1" style={{ color: themeTokens.textMuted }}>
+                <p className="text-sm mt-1 break-words" style={{ color: themeTokens.textMuted }}>
                   {boutique.tagline}
                 </p>
               </div>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <div className="relative">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 min-w-0 max-w-full">
+                <div className="relative min-w-0 sm:w-64 shrink-0">
                   <Search className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Rechercher un article, SKU..."
-                    className="pl-9 pr-4 py-2 text-sm bg-white text-[#18181B] border border-[#E6E4DE] rounded-lg w-full sm:w-64"
+                    className="pl-9 pr-4 py-2 text-sm bg-white text-[#18181B] border border-[#E6E4DE] rounded-lg w-full"
                   />
                 </div>
-                <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto">
+                <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto max-w-full min-w-0">
                   {categories.map((cat) => (
                     <button
                       key={cat}
@@ -989,14 +991,14 @@ export function StorefrontView({
                   backgroundColor: themeTokens.surfaceBg,
                   borderColor: themeTokens.border,
                 }}
-                className="py-12 text-center border rounded-xl p-8"
+                className="py-12 text-center border rounded-xl p-6 sm:p-8"
               >
                 <p className="text-sm font-medium">
                   Aucun article disponible dans le catalogue pour le moment.
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-8 min-w-0">
                 {filteredProducts.map((product) => (
                   <article
                     key={product.id}
@@ -1005,7 +1007,7 @@ export function StorefrontView({
                       borderColor: themeTokens.border,
                       borderRadius: 'var(--cms-radius, 0.75rem)',
                     }}
-                    className="border overflow-hidden flex flex-col"
+                    className="border overflow-hidden flex flex-col min-w-0"
                   >
                     <button
                       type="button"
@@ -1018,17 +1020,17 @@ export function StorefrontView({
                         category={product.category}
                       />
                     </button>
-                    <div className="p-6 flex-1 flex flex-col justify-between gap-4">
-                      <div>
-                        <p className="text-xs" style={{ color: themeTokens.textMuted }}>
+                    <div className="p-4 sm:p-6 flex-1 flex flex-col justify-between gap-4 min-w-0">
+                      <div className="min-w-0">
+                        <p className="text-xs break-words" style={{ color: themeTokens.textMuted }}>
                           {product.category} · <span className="font-mono">{product.sku}</span>
                         </p>
-                        <h3 className="mt-2 text-base font-semibold">{product.name}</h3>
-                        <p className="mt-1.5 text-sm line-clamp-2" style={{ color: themeTokens.textMuted }}>
+                        <h3 className="mt-2 text-base font-semibold break-words">{product.name}</h3>
+                        <p className="mt-1.5 text-sm line-clamp-2 break-words" style={{ color: themeTokens.textMuted }}>
                           {product.description}
                         </p>
                       </div>
-                      <div className="pt-4 border-t flex items-center justify-between" style={{ borderColor: themeTokens.border }}>
+                      <div className="pt-4 border-t flex flex-wrap items-center justify-between gap-2" style={{ borderColor: themeTokens.border }}>
                         <span className="font-mono text-sm font-semibold tabular-nums">
                           {formatCurrency(product.price)}
                         </span>
@@ -1054,19 +1056,19 @@ export function StorefrontView({
       >
         <div
           style={{ maxWidth: 'var(--cms-container, 1280px)' }}
-          className="mx-auto px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs"
+          className="mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs min-w-0 text-center sm:text-left"
         >
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 sm:gap-3 min-w-0">
             <span
               style={{ fontFamily: themeTokens.displayFont, color: themeTokens.textPrimary }}
-              className="text-base font-semibold"
+              className="text-base font-semibold break-words"
             >
               {boutique.name}
             </span>
             <span>·</span>
-            <span>{boutique.city}</span>
+            <span className="break-words">{boutique.city}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-6">
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 sm:gap-6 min-w-0">
             {footerNavLinks.map((link) => (
               <a
                 key={link.id}
@@ -1099,13 +1101,13 @@ export function StorefrontView({
       {/* Product Detail Modal (PDP with Variants & Reviews) */}
       {selectedProduct && (
         <div
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white text-[#18181B] border border-[#E6E4DE] rounded-xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E6E4DE]">
-              <span className="text-xs text-[#71717A]">
+          <div className="bg-white text-[#18181B] border border-[#E6E4DE] rounded-xl max-w-4xl w-full max-h-[92vh] overflow-y-auto overflow-x-hidden">
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#E6E4DE]">
+              <span className="text-xs text-[#71717A] min-w-0 truncate">
                 {selectedProduct.category} ·{' '}
                 <span className="font-mono">
                   {activeVariant
@@ -1120,14 +1122,14 @@ export function StorefrontView({
                   setReviewFeedback(null);
                 }}
                 aria-label="Fermer la fiche produit"
-                className="p-1.5 text-[#52525B] hover:text-[#18181B] rounded-lg hover:bg-[#F1F0EC]"
+                className="p-1.5 text-[#52525B] hover:text-[#18181B] rounded-lg hover:bg-[#F1F0EC] shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 p-6 lg:p-8">
-              <div className="aspect-[4/3] bg-[#F1F0EC] rounded-lg overflow-hidden border border-[#E6E4DE]">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-8 p-4 sm:p-6 lg:p-8">
+              <div className="aspect-[4/3] bg-[#F1F0EC] rounded-lg overflow-hidden border border-[#E6E4DE] min-w-0">
                 <ProductImage
                   src={selectedProduct.imageUrl}
                   alt={selectedProduct.name}
@@ -1135,15 +1137,15 @@ export function StorefrontView({
                 />
               </div>
 
-              <div className="flex flex-col justify-between gap-6">
-                <div className="space-y-4">
+              <div className="flex flex-col justify-between gap-6 min-w-0">
+                <div className="space-y-4 min-w-0">
                   <h2
                     style={{ fontFamily: themeTokens.displayFont }}
-                    className="text-3xl font-semibold text-[#18181B]"
+                    className="text-2xl sm:text-3xl font-semibold text-[#18181B] break-words"
                   >
                     {selectedProduct.name}
                   </h2>
-                  <div className="flex items-baseline justify-between">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <span className="font-mono text-2xl font-semibold text-[#18181B] tabular-nums">
                       {formatCurrency(
                         Math.max(
@@ -1154,7 +1156,7 @@ export function StorefrontView({
                     </span>
                     {renderStockLine(selectedProduct)}
                   </div>
-                  <p className="text-sm text-[#52525B] leading-relaxed">
+                  <p className="text-sm text-[#52525B] leading-relaxed break-words">
                     {selectedProduct.description}
                   </p>
 
@@ -1229,8 +1231,8 @@ export function StorefrontView({
             </div>
 
             {reviewsEnabled && (
-              <div className="px-6 lg:px-8 pb-8 pt-6 border-t border-[#E6E4DE] space-y-6">
-                <div className="flex items-center justify-between">
+              <div className="px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8 pt-5 sm:pt-6 border-t border-[#E6E4DE] space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-base font-semibold text-[#18181B]">
                     Avis clients ({productReviews.length})
                   </h3>
@@ -1246,8 +1248,8 @@ export function StorefrontView({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 min-w-0">
+                  <div className="space-y-3 min-w-0">
                     {productReviews.length === 0 ? (
                       <p className="text-sm text-[#71717A]">
                         Soyez le premier client à partager votre avis sur cette pièce.
@@ -1256,23 +1258,23 @@ export function StorefrontView({
                       productReviews.map((rev) => (
                         <div
                           key={rev.id}
-                          className="pb-3 border-b border-[#E6E4DE] space-y-1"
+                          className="pb-3 border-b border-[#E6E4DE] space-y-1 min-w-0"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-medium text-[#18181B] flex items-center gap-2">
-                              {rev.authorName}
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sm font-medium text-[#18181B] flex flex-wrap items-center gap-2 min-w-0">
+                              <span className="break-words">{rev.authorName}</span>
                               {rev.verifiedPurchase && (
-                                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#1B4332]/10 text-[#1B4332]">
+                                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#1B4332]/10 text-[#1B4332] shrink-0">
                                   Achat vérifié
                                 </span>
                               )}
                             </span>
-                            <span className="inline-flex items-center gap-1 text-xs font-mono text-[#9A6B2F]">
+                            <span className="inline-flex items-center gap-1 text-xs font-mono text-[#9A6B2F] shrink-0">
                               <Star className="w-3.5 h-3.5 fill-[#9A6B2F]" />
                               {rev.rating}/5
                             </span>
                           </div>
-                          <p className="text-xs text-[#52525B] leading-relaxed">
+                          <p className="text-xs text-[#52525B] leading-relaxed break-words">
                             {rev.comment}
                           </p>
                         </div>
@@ -1282,24 +1284,24 @@ export function StorefrontView({
 
                   <form
                     onSubmit={handleReviewSubmit}
-                    className="bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg p-4 space-y-3"
+                    className="bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg p-4 space-y-3 min-w-0"
                   >
                     <p className="text-xs font-semibold text-[#18181B]">
                       Publier un avis
                     </p>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <input
                         type="text"
                         value={reviewAuthor}
                         onChange={(e) => setReviewAuthor(e.target.value)}
                         placeholder="Votre prénom"
                         maxLength={80}
-                        className="px-3 py-2 text-xs bg-white border border-[#E6E4DE] rounded-lg"
+                        className="w-full min-w-0 px-3 py-2 text-xs bg-white border border-[#E6E4DE] rounded-lg"
                       />
                       <select
                         value={reviewRating}
                         onChange={(e) => setReviewRating(Number(e.target.value))}
-                        className="px-3 py-2 text-xs bg-white border border-[#E6E4DE] rounded-lg"
+                        className="w-full min-w-0 px-3 py-2 text-xs bg-white border border-[#E6E4DE] rounded-lg"
                       >
                         <option value={5}>5 / 5 — Excellent</option>
                         <option value={4}>4 / 5 — Très bien</option>
@@ -1337,22 +1339,22 @@ export function StorefrontView({
       {/* Slide-Over Cart & Checkout Drawer */}
       {isCartOpen && onlineOrderingEnabled && (
         <div className="fixed inset-0 z-50 bg-black/45 flex justify-end">
-          <div className="w-full max-w-md bg-white text-[#18181B] h-full border-l border-[#E6E4DE] flex flex-col">
-            <div className="px-6 py-4 border-b border-[#E6E4DE] flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[#18181B]">
+          <div className="w-full max-w-md bg-white text-[#18181B] h-full border-l border-[#E6E4DE] flex flex-col min-w-0 overflow-hidden">
+            <div className="px-4 sm:px-6 py-4 border-b border-[#E6E4DE] flex items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-[#18181B] truncate">
                 Panier & Commande en ligne
               </h2>
               <button
                 type="button"
                 onClick={() => setIsCartOpen(false)}
                 aria-label="Fermer le panier"
-                className="p-1.5 text-[#52525B] hover:text-[#18181B] rounded-lg hover:bg-[#F1F0EC]"
+                className="p-1.5 text-[#52525B] hover:text-[#18181B] rounded-lg hover:bg-[#F1F0EC] shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
               {confirmedOrder ? (
                 <div className="bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl p-6 space-y-4">
                   <div className="flex items-center gap-2 text-[#16A34A]">
@@ -1475,18 +1477,18 @@ export function StorefrontView({
                         <Tag className="w-3.5 h-3.5" />
                         Code promotionnel
                       </label>
-                      <div className="flex gap-2">
+                      <div className="flex gap-2 min-w-0">
                         <input
                           type="text"
                           value={promoInput}
                           onChange={(e) => setPromoInput(e.target.value)}
                           placeholder={modules.promotions?.promoCode || 'CODE'}
-                          className="flex-1 px-3 py-2 text-xs font-mono uppercase bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                          className="flex-1 min-w-0 px-3 py-2 text-xs font-mono uppercase bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                         />
                         <button
                           type="button"
                           onClick={handleApplyPromo}
-                          className="px-3 py-2 text-xs font-medium bg-[#18181B] text-white rounded-lg hover:bg-[#27272A]"
+                          className="px-3 py-2 text-xs font-medium bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] shrink-0"
                         >
                           Appliquer
                         </button>
@@ -1507,7 +1509,7 @@ export function StorefrontView({
                         <span className="text-xs font-medium text-[#52525B] block">
                           Mode de remise
                         </span>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <button
                             type="button"
                             onClick={() => setDeliveryMode('delivery')}
@@ -1584,7 +1586,7 @@ export function StorefrontView({
             </div>
 
             {cart.length > 0 && !confirmedOrder && (
-              <div className="p-6 border-t border-[#E6E4DE] bg-[#FAF9F6] space-y-2.5">
+              <div className="p-4 sm:p-6 border-t border-[#E6E4DE] bg-[#FAF9F6] space-y-2.5">
                 <div className="space-y-1 text-xs">
                   <div className="flex justify-between text-[#52525B]">
                     <span>Sous-total</span>

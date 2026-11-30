@@ -546,23 +546,23 @@ export function VisualPageEditor({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0">
       {/* Top Toolbar: Page Selector + Lifecycle + Viewport */}
-      <div className="bg-white border border-[#E6E4DE] rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="bg-white border border-[#E6E4DE] rounded-xl p-3 sm:p-4 space-y-3 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 w-full lg:w-auto lg:flex-1 min-w-0 max-w-full">
             {sortedPages.map((pg) => (
               <button
                 key={pg.id}
                 type="button"
                 onClick={() => setActivePageId(pg.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
                   activePageId === pg.id
                     ? 'bg-[#1B4332] text-white'
                     : 'bg-[#FAF9F6] text-[#52525B] border border-[#E6E4DE] hover:text-[#18181B]'
                 }`}
               >
-                {pg.isHomepage && <Home className="w-3.5 h-3.5" />}
+                {pg.isHomepage && <Home className="w-3.5 h-3.5 shrink-0" />}
                 <span>{pg.title}</span>
                 <span
                   className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
@@ -579,7 +579,7 @@ export function VisualPageEditor({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
             <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg">
               {(
                 [
@@ -631,7 +631,7 @@ export function VisualPageEditor({
                   type="button"
                   disabled={busy !== null}
                   onClick={() => void handleCreateDraft()}
-                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Nouvelle page
@@ -643,20 +643,20 @@ export function VisualPageEditor({
 
         {/* Page Metadata Bar */}
         {activePage && (
-          <div className="pt-3 border-t border-[#E6E4DE] flex flex-wrap items-end justify-between gap-3">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1 min-w-[280px]">
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-[#52525B]">Titre</label>
+          <div className="pt-3 border-t border-[#E6E4DE] flex flex-col lg:flex-row lg:items-end justify-between gap-3 min-w-0">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1 min-w-0 w-full">
+              <div className="space-y-1 min-w-0">
+                <label className="text-[11px] font-medium text-[#52525B] block">Titre</label>
                 <input
                   type="text"
                   disabled={!canEdit}
                   value={titleDraft}
                   onChange={(e) => setTitleDraft(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  className="w-full min-w-0 px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-[#52525B]">
+              <div className="space-y-1 min-w-0">
+                <label className="text-[11px] font-medium text-[#52525B] block truncate">
                   Slug (/{sanitizeSlug(slugDraft || 'page')})
                 </label>
                 <input
@@ -664,13 +664,13 @@ export function VisualPageEditor({
                   disabled={!canEdit}
                   value={slugDraft}
                   onChange={(e) => setSlugDraft(e.target.value)}
-                  className={`w-full px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border rounded-lg ${
+                  className={`w-full min-w-0 px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border rounded-lg ${
                     slugHasConflict ? 'border-[#DC2626]' : 'border-[#E6E4DE]'
                   }`}
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-[#52525B]">Ordre</label>
+              <div className="space-y-1 min-w-0">
+                <label className="text-[11px] font-medium text-[#52525B] block">Ordre</label>
                 <input
                   type="number"
                   min={0}
@@ -678,10 +678,10 @@ export function VisualPageEditor({
                   disabled={!canEdit}
                   value={orderDraft}
                   onChange={(e) => setOrderDraft(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                  className="w-full min-w-0 px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                 />
               </div>
-              <div className="flex items-center h-[34px]">
+              <div className="flex items-center h-[34px] min-w-0">
                 <label className="inline-flex items-center gap-2 text-xs font-medium text-[#18181B] cursor-pointer">
                   <input
                     type="checkbox"
@@ -795,9 +795,9 @@ export function VisualPageEditor({
       </div>
 
       {/* 3-Pane Visual Drag & Drop Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start min-w-0">
         {/* LEFT PANE: Palette / Reusable / Menus / SEO */}
-        <aside className="xl:col-span-3 bg-white border border-[#E6E4DE] rounded-xl overflow-hidden">
+        <aside className="xl:col-span-3 min-w-0 w-full bg-white border border-[#E6E4DE] rounded-xl overflow-hidden">
           <div className="grid grid-cols-4 border-b border-[#E6E4DE] text-[11px] font-medium">
             {(
               [
@@ -813,20 +813,20 @@ export function VisualPageEditor({
                   key={t.id}
                   type="button"
                   onClick={() => setLeftTab(t.id)}
-                  className={`py-2.5 flex flex-col items-center gap-1 cursor-pointer ${
+                  className={`py-2.5 flex flex-col items-center gap-1 cursor-pointer min-w-0 ${
                     leftTab === t.id
                       ? 'bg-[#FAF9F6] text-[#1B4332] border-b-2 border-[#1B4332]'
                       : 'text-[#71717A] hover:text-[#18181B]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{t.label}</span>
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate max-w-full px-1">{t.label}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="p-4 max-h-[680px] overflow-y-auto space-y-4">
+          <div className="p-3 sm:p-4 xl:max-h-[680px] xl:overflow-y-auto space-y-4 min-w-0">
             {leftTab === 'palette' && (
               <>
                 <p className="text-[11px] text-[#71717A]">
@@ -834,11 +834,11 @@ export function VisualPageEditor({
                 </p>
                 {(['Structure', 'E-commerce', 'Réassurance', 'Contact & Médias'] as const).map(
                   (group) => (
-                    <div key={group} className="space-y-1.5">
+                    <div key={group} className="space-y-1.5 min-w-0">
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-[#71717A]">
                         {group}
                       </p>
-                      <div className="grid grid-cols-1 gap-1.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-1.5">
                         {PALETTE_ITEMS.filter((i) => i.group === group).map((item) => (
                           <div
                             key={item.type}
@@ -857,13 +857,13 @@ export function VisualPageEditor({
                                 blocksDraft.length,
                               )
                             }
-                            className="flex items-center justify-between gap-2 px-3 py-2 bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg text-xs font-medium text-[#18181B] hover:border-[#1B4332] cursor-grab active:cursor-grabbing"
+                            className="flex items-center justify-between gap-2 px-3 py-2 bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg text-xs font-medium text-[#18181B] hover:border-[#1B4332] cursor-grab active:cursor-grabbing min-w-0"
                           >
-                            <span className="inline-flex items-center gap-2">
-                              <GripVertical className="w-3.5 h-3.5 text-[#71717A]" />
-                              {item.label}
+                            <span className="inline-flex items-center gap-2 min-w-0">
+                              <GripVertical className="w-3.5 h-3.5 text-[#71717A] shrink-0" />
+                              <span className="truncate">{item.label}</span>
                             </span>
-                            <Plus className="w-3.5 h-3.5 text-[#1B4332]" />
+                            <Plus className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
                           </div>
                         ))}
                       </div>
@@ -946,7 +946,7 @@ export function VisualPageEditor({
                       key={item.id}
                       className="p-2.5 bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg space-y-1.5 text-xs"
                     >
-                      <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center justify-between gap-1 min-w-0">
                         <input
                           type="text"
                           value={item.label}
@@ -957,19 +957,19 @@ export function VisualPageEditor({
                               ),
                             )
                           }
-                          className="flex-1 px-2 py-1 bg-white border border-[#E6E4DE] rounded text-xs"
+                          className="flex-1 min-w-0 px-2 py-1 bg-white border border-[#E6E4DE] rounded text-xs"
                         />
                         <button
                           type="button"
                           onClick={() =>
                             setMenuDraft((prev) => prev.filter((_, i) => i !== idx))
                           }
-                          className="p-1 text-[#DC2626]"
+                          className="p-1 text-[#DC2626] shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 min-w-0">
                         <input
                           type="text"
                           value={item.url}
@@ -980,7 +980,7 @@ export function VisualPageEditor({
                               ),
                             )
                           }
-                          className="flex-1 px-2 py-1 font-mono text-[11px] bg-white border border-[#E6E4DE] rounded"
+                          className="flex-1 min-w-0 px-2 py-1 font-mono text-[11px] bg-white border border-[#E6E4DE] rounded"
                         />
                         <select
                           value={item.location}
@@ -996,7 +996,7 @@ export function VisualPageEditor({
                               ),
                             )
                           }
-                          className="px-1.5 py-1 text-[11px] bg-white border border-[#E6E4DE] rounded"
+                          className="px-1.5 py-1 text-[11px] bg-white border border-[#E6E4DE] rounded shrink-0 max-w-full"
                         >
                           <option value="both">Header + Footer</option>
                           <option value="header">Header</option>
@@ -1016,20 +1016,20 @@ export function VisualPageEditor({
                       placeholder="Libellé du lien"
                       className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#E6E4DE] rounded"
                     />
-                    <div className="flex gap-1.5">
+                    <div className="flex flex-wrap sm:flex-nowrap gap-1.5 min-w-0">
                       <input
                         type="text"
                         value={newMenuUrl}
                         onChange={(e) => setNewMenuUrl(e.target.value)}
                         placeholder="/catalog"
-                        className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white border border-[#E6E4DE] rounded"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-white border border-[#E6E4DE] rounded"
                       />
                       <select
                         value={newMenuLocation}
                         onChange={(e) =>
                           setNewMenuLocation(e.target.value as NavMenuItem['location'])
                         }
-                        className="px-2 py-1.5 text-xs bg-white border border-[#E6E4DE] rounded"
+                        className="px-2 py-1.5 text-xs bg-white border border-[#E6E4DE] rounded shrink-0"
                       >
                         <option value="both">Partout</option>
                         <option value="header">Header</option>
@@ -1099,18 +1099,18 @@ export function VisualPageEditor({
                 </div>
                 <div className="space-y-1">
                   <label className="font-medium text-[#52525B]">Image Open Graph</label>
-                  <div className="flex gap-1.5">
+                  <div className="flex gap-1.5 min-w-0">
                     <input
                       type="text"
                       value={seoOgImgDraft}
                       onChange={(e) => setSeoOgImgDraft(e.target.value)}
                       placeholder="https://... ou /src/assets/..."
-                      className="flex-1 px-2.5 py-1.5 font-mono text-[11px] bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 font-mono text-[11px] bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                     />
                     <button
                       type="button"
                       onClick={() => setMediaPickerTarget('seoOg')}
-                      className="px-2.5 py-1.5 border border-[#E6E4DE] rounded-lg hover:bg-[#FAF9F6]"
+                      className="px-2.5 py-1.5 border border-[#E6E4DE] rounded-lg hover:bg-[#FAF9F6] shrink-0"
                       title="Choisir depuis la médiathèque"
                     >
                       <ImageIcon className="w-3.5 h-3.5" />
@@ -1131,7 +1131,7 @@ export function VisualPageEditor({
         </aside>
 
         {/* CENTER CANVAS: Interactive Drag & Drop Preview */}
-        <div className="xl:col-span-6 bg-[#EAE8E1] border border-[#E6E4DE] rounded-xl p-4 overflow-x-auto flex justify-center">
+        <div className="xl:col-span-6 min-w-0 w-full bg-[#EAE8E1] border border-[#E6E4DE] rounded-xl p-2 sm:p-4 overflow-x-hidden flex justify-center">
           <div
             style={{
               ...themeToCssVars(themeTokens),
@@ -1139,11 +1139,11 @@ export function VisualPageEditor({
               color: themeTokens.textPrimary,
               fontFamily: themeTokens.bodyFont,
             }}
-            className={`border border-[#E6E4DE] rounded-xl transition-all min-h-[520px] ${
+            className={`border border-[#E6E4DE] rounded-xl transition-all min-h-[520px] min-w-0 overflow-x-hidden ${
               viewport === 'mobile'
-                ? 'w-[375px]'
+                ? 'w-full max-w-[375px]'
                 : viewport === 'tablet'
-                  ? 'w-[768px]'
+                  ? 'w-full max-w-[768px]'
                   : 'w-full'
             }`}
           >
@@ -1212,10 +1212,10 @@ export function VisualPageEditor({
                         }`}
                       >
                         {/* Block Floating Controls */}
-                        <div className="px-3 py-1.5 bg-white/95 border-b border-[#E6E4DE] rounded-t-xl flex items-center justify-between gap-2 text-[11px]">
-                          <div className="flex items-center gap-2 min-w-0">
+                        <div className="px-2.5 sm:px-3 py-1.5 bg-white/95 border-b border-[#E6E4DE] rounded-t-xl flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-[11px] min-w-0">
+                          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                             <GripVertical className="w-3.5 h-3.5 text-[#71717A] cursor-grab shrink-0" />
-                            <span className="font-mono font-semibold text-[#1B4332]">
+                            <span className="font-mono font-semibold text-[#1B4332] shrink-0">
                               {blk.type}
                             </span>
                             <span className="text-[#52525B] truncate">
@@ -1286,7 +1286,7 @@ export function VisualPageEditor({
                           )}
                         </div>
 
-                        <div className="pointer-events-none">
+                        <div className="pointer-events-none min-w-0 overflow-x-hidden">
                           <PageRenderer
                             blocks={[blk]}
                             boutique={boutique}
@@ -1331,7 +1331,7 @@ export function VisualPageEditor({
         </div>
 
         {/* RIGHT PANE: Direct Block Property Inspector */}
-        <aside className="xl:col-span-3 bg-white border border-[#E6E4DE] rounded-xl p-4 max-h-[720px] overflow-y-auto space-y-4">
+        <aside className="xl:col-span-3 min-w-0 w-full bg-white border border-[#E6E4DE] rounded-xl p-4 xl:max-h-[720px] xl:overflow-y-auto space-y-4">
           {!selectedBlock ? (
             <div className="py-12 text-center text-xs text-[#71717A] space-y-1">
               <p className="font-medium text-[#18181B]">Inspecteur de bloc</p>
@@ -1388,8 +1388,8 @@ export function VisualPageEditor({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-1 min-w-0">
                   <label className="font-medium text-[#52525B]">Bouton</label>
                   <input
                     type="text"
@@ -1399,10 +1399,10 @@ export function VisualPageEditor({
                     onChange={(e) =>
                       updateSelectedBlock({ buttonText: e.target.value })
                     }
-                    className="w-full px-2 py-1.5 bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                    className="w-full min-w-0 px-2 py-1.5 bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                   />
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1 min-w-0">
                   <label className="font-medium text-[#52525B]">URL bouton</label>
                   <input
                     type="text"
@@ -1412,19 +1412,19 @@ export function VisualPageEditor({
                     onChange={(e) =>
                       updateSelectedBlock({ buttonUrl: e.target.value })
                     }
-                    className="w-full px-2 py-1.5 font-mono text-[11px] bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                    className="w-full min-w-0 px-2 py-1.5 font-mono text-[11px] bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                   />
                 </div>
               </div>
               {selectedBlock.buttonUrl && !isSafeUrl(selectedBlock.buttonUrl) && (
-                <p className="text-[11px] text-[#DC2626]">
+                <p className="text-[11px] text-[#DC2626] break-words">
                   URL refusée (utilisez /, #, https://, mailto: ou tel:).
                 </p>
               )}
 
               <div className="space-y-1">
                 <label className="font-medium text-[#52525B]">Image</label>
-                <div className="flex gap-1.5">
+                <div className="flex gap-1.5 min-w-0">
                   <input
                     type="text"
                     disabled={!canEdit}
@@ -1433,13 +1433,13 @@ export function VisualPageEditor({
                     onChange={(e) =>
                       updateSelectedBlock({ imageUrl: e.target.value })
                     }
-                    className="flex-1 px-2.5 py-1.5 font-mono text-[11px] bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                    className="flex-1 min-w-0 px-2.5 py-1.5 font-mono text-[11px] bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                   />
                   {canEdit && (
                     <button
                       type="button"
                       onClick={() => setMediaPickerTarget('blockImage')}
-                      className="px-2.5 py-1.5 border border-[#E6E4DE] rounded-lg hover:bg-[#FAF9F6]"
+                      className="px-2.5 py-1.5 border border-[#E6E4DE] rounded-lg hover:bg-[#FAF9F6] shrink-0"
                       title="Ouvrir la médiathèque"
                     >
                       <ImageIcon className="w-3.5 h-3.5" />
@@ -1451,7 +1451,7 @@ export function VisualPageEditor({
               {/* Layout Controls */}
               <div className="p-3 bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg space-y-2">
                 <p className="font-semibold text-[#18181B]">Mise en page du bloc</p>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
                     disabled={!canEdit}
                     value={selectedBlock.settings?.layout?.columns ?? 3}
@@ -1460,7 +1460,7 @@ export function VisualPageEditor({
                         columns: Number(e.target.value) as BlockLayout['columns'],
                       })
                     }
-                    className="px-2 py-1 bg-white border border-[#E6E4DE] rounded"
+                    className="w-full min-w-0 px-2 py-1 bg-white border border-[#E6E4DE] rounded"
                   >
                     <option value={1}>1 colonne</option>
                     <option value={2}>2 colonnes</option>
@@ -1669,7 +1669,7 @@ export function VisualPageEditor({
                               className="w-full px-2 py-1 bg-[#FAF9F6] border border-[#E6E4DE] rounded"
                             />
                             {selectedBlock.type === 'imagegallery' && (
-                              <div className="flex gap-1">
+                              <div className="flex gap-1 min-w-0">
                                 <input
                                   type="text"
                                   value={it.imageUrl || ''}
@@ -1683,7 +1683,7 @@ export function VisualPageEditor({
                                     })
                                   }
                                   placeholder="URL image"
-                                  className="flex-1 px-2 py-1 font-mono text-[10px] bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                                  className="flex-1 min-w-0 px-2 py-1 font-mono text-[10px] bg-[#FAF9F6] border border-[#E6E4DE] rounded"
                                 />
                                 {canEdit && (
                                   <button
@@ -1691,7 +1691,7 @@ export function VisualPageEditor({
                                     onClick={() =>
                                       setMediaPickerTarget({ itemIndex: itIdx })
                                     }
-                                    className="px-2 py-1 border border-[#E6E4DE] rounded"
+                                    className="px-2 py-1 border border-[#E6E4DE] rounded shrink-0"
                                   >
                                     <ImageIcon className="w-3 h-3" />
                                   </button>
