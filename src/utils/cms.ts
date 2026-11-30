@@ -235,36 +235,107 @@ export function filterStorefrontProducts<
   return limit !== undefined ? filtered.slice(0, limit) : filtered;
 }
 
+export function sanitizePageBlocksForStorage(
+  blocks: PageBlock[] = [],
+): PageBlock[] {
+  return blocks.slice(0, 30).map((b, idx) => {
+    const safeId =
+      b.id && /^[a-zA-Z0-9_-]{1,128}$/.test(b.id)
+        ? b.id
+        : `blk_${Date.now()}_${idx}`;
+    const safeType = ALLOWED_BLOCK_TYPES.includes(b.type) ? b.type : 'richtext';
+    const next: PageBlock = {
+      id: safeId,
+      type: safeType,
+    };
+    if (typeof b.title === 'string') next.title = b.title.slice(0, 160);
+    if (typeof b.subtitle === 'string') next.subtitle = b.subtitle.slice(0, 240);
+    if (typeof b.content === 'string') next.content = b.content.slice(0, 5000);
+    if (typeof b.imageUrl === 'string') {
+      next.imageUrl = sanitizeSafeUrl(b.imageUrl, '');
+    }
+    if (typeof b.secondaryImageUrl === 'string') {
+      next.secondaryImageUrl = sanitizeSafeUrl(b.secondaryImageUrl, '');
+    }
+    if (typeof b.buttonText === 'string') {
+      next.buttonText = b.buttonText.slice(0, 80);
+    }
+    if (typeof b.buttonUrl === 'string') {
+      next.buttonUrl = sanitizeSafeUrl(b.buttonUrl, '#collection');
+    }
+    if (Array.isArray(b.items)) {
+      next.items = b.items.slice(0, 30).map((it, iIdx) => ({
+        ...it,
+        id:
+          it?.id && /^[a-zA-Z0-9_-]{1,128}$/.test(it.id)
+            ? it.id
+            : `it_${Date.now()}_${idx}_${iIdx}`,
+        ...(typeof it?.imageUrl === 'string'
+          ? { imageUrl: sanitizeSafeUrl(it.imageUrl, '') }
+          : {}),
+      }));
+    }
+    if (b.settings && typeof b.settings === 'object') {
+      next.settings = b.settings;
+    }
+    return next;
+  });
+}
+
 export function computeStockAvailability(
   stock: number,
   lowStockThreshold: number,
 ): StockAvailability {
-  if (stock <= 0) return 'out_of_stock';
-  if (stock <= lowStockThreshold) return 'low_stock';
+  const safeStock = Math.max(0, Math.round(Number(stock) || 0));
+  const safeThreshold = Math.max(0, Math.round(Number(lowStockThreshold) || 0));
+  if (safeStock <= 0) return 'out_of_stock';
+  if (safeStock <= safeThreshold) return 'low_stock';
   return 'in_stock';
+}
+
+function clampString(val: unknown, fallback: string, minLen: number, maxLen: number): string {
+  const trimmed = typeof val === 'string' ? val.trim() : '';
+  const safe = trimmed.length >= minLen ? trimmed : fallback;
+  return safe.slice(0, maxLen);
+}
+
+function sanitizeSkuForRule(val: unknown): string {
+  const raw = typeof val === 'string' ? val.trim() : '';
+  const cleaned = raw
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 40);
+  return cleaned.length >= 2 ? cleaned : 'SKU-01';
 }
 
 export function toPublicProduct(
   product: Product,
   exposeExactStock: boolean,
 ): PublicProduct {
+  const safeStock = Math.max(0, Math.round(Number(product.stock) || 0));
+  const safeThreshold = Math.max(0, Math.round(Number(product.lowStockThreshold) || 0));
+  const safePrice = Number.isFinite(Number(product.price))
+    ? Math.max(0, Math.min(1_000_000, Number(product.price)))
+    : 0;
+  const safeOwner =
+    product.ownerUid && /^[a-zA-Z0-9_-]{1,128}$/.test(product.ownerUid)
+      ? product.ownerUid
+      : 'owner';
+
   return {
     id: product.id,
-    ownerUid: product.ownerUid,
-    name: product.name,
-    sku: product.sku,
-    category: product.category,
-    description: product.description,
-    price: product.price,
-    availability: computeStockAvailability(
-      product.stock,
-      product.lowStockThreshold,
-    ),
-    publicStock: exposeExactStock ? product.stock : null,
-    imageUrl: product.imageUrl,
-    active: product.active,
-    featured: product.featured,
-    ...(product.isDemo !== undefined ? { isDemo: product.isDemo } : {}),
+    ownerUid: safeOwner,
+    name: clampString(product.name, 'Article', 2, 120),
+    sku: sanitizeSkuForRule(product.sku),
+    category: clampString(product.category, 'Boutique', 2, 60),
+    description: clampString(product.description, 'Article de la boutique', 2, 1000),
+    price: safePrice,
+    availability: computeStockAvailability(safeStock, safeThreshold),
+    publicStock: exposeExactStock ? safeStock : null,
+    imageUrl: sanitizeSafeUrl(product.imageUrl, ''),
+    active: Boolean(product.active),
+    featured: Boolean(product.featured),
+    ...(product.isDemo !== undefined ? { isDemo: Boolean(product.isDemo) } : {}),
   };
 }
 

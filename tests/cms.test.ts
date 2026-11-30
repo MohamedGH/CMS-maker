@@ -96,7 +96,8 @@ describe('1. Firestore Security Rules Hardening', () => {
     const pagesBlock = pagesMatch[0];
     assert.match(pagesBlock, /existing\(\)\.published == true/);
     assert.match(pagesBlock, /isSiteOwner\(incoming\(\)\.siteId\)/);
-    assert.match(pagesBlock, /isSiteOwner\(existing\(\)\.siteId\)/);
+    assert.match(pagesBlock, /isLegacyOrSitePageOwner\(\)/);
+    assert.match(rulesText, /isSiteOwner\(existing\(\)\.siteId\)/);
     assert.match(rulesText, /function isSafeUrl\(u\)/);
     assert.match(rulesText, /javascript\|data\|vbscript\|file\|blob/);
   });

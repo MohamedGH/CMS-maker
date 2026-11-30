@@ -189,6 +189,7 @@
         "order": { "type": "integer" },
         "blocks": { "type": "array" },
         "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerUid", "siteId", "title", "slug", "isHomepage", "published", "order", "blocks", "updatedAt"]

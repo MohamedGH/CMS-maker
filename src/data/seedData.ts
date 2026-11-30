@@ -18,7 +18,7 @@ import {
   ShopType,
   StockMovement,
 } from '../types';
-import { sanitizeSlug, toPublicProduct } from '../utils/cms';
+import { sanitizePageBlocksForStorage, sanitizeSlug, toPublicProduct } from '../utils/cms';
 
 export interface StudioImageOption {
   label: string;
@@ -1554,8 +1554,13 @@ export async function migrateExistingStoreData(params: {
   }
 
   for (const pg of plan.pagesToBackfillSiteId) {
+    const safeTitle = sanitizeText(pg.title || 'Page', 100);
     batch.update(doc(db, 'pages', pg.id), {
       siteId: 'main',
+      title: safeTitle.length >= 2 ? safeTitle : 'Page',
+      slug: sanitizeSlug(pg.slug || pg.title || 'page', 60),
+      order: Math.max(0, Math.min(1000, Math.round(Number(pg.order) || 0))),
+      blocks: sanitizePageBlocksForStorage(pg.blocks || []),
       ...(pg.id === plan.homepageToPromoteId ? { isHomepage: true, published: true } : {}),
       updatedAt: serverTimestamp(),
     });
@@ -1566,7 +1571,13 @@ export async function migrateExistingStoreData(params: {
     plan.homepageToPromoteId &&
     !plan.pagesToBackfillSiteId.some((p) => p.id === plan.homepageToPromoteId)
   ) {
+    const targetPg = pages.find((p) => p.id === plan.homepageToPromoteId);
+    const safeTitle = sanitizeText(targetPg?.title || 'Accueil', 100);
     batch.update(doc(db, 'pages', plan.homepageToPromoteId), {
+      title: safeTitle.length >= 2 ? safeTitle : 'Accueil',
+      slug: sanitizeSlug(targetPg?.slug || targetPg?.title || 'home', 60),
+      order: Math.max(0, Math.min(1000, Math.round(Number(targetPg?.order) || 0))),
+      blocks: sanitizePageBlocksForStorage(targetPg?.blocks || []),
       isHomepage: true,
       published: true,
       updatedAt: serverTimestamp(),

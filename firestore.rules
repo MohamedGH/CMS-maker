@@ -75,15 +75,15 @@ service cloud.firestore {
         ])
         && isValidId(b.id)
         && isValidBlockType(b.type)
-        && (!('title' in b) || (b.title is string && b.title.size() <= 160))
-        && (!('subtitle' in b) || (b.subtitle is string && b.subtitle.size() <= 240))
-        && (!('content' in b) || (b.content is string && b.content.size() <= 5000))
-        && (!('imageUrl' in b) || isSafeUrl(b.imageUrl))
-        && (!('secondaryImageUrl' in b) || isSafeUrl(b.secondaryImageUrl))
-        && (!('buttonText' in b) || (b.buttonText is string && b.buttonText.size() <= 80))
-        && (!('buttonUrl' in b) || isSafeUrl(b.buttonUrl))
-        && (!('items' in b) || (b.items is list && b.items.size() <= 30))
-        && (!('settings' in b) || b.settings is map);
+        && (!('title' in b) || b.title == null || (b.title is string && b.title.size() <= 160))
+        && (!('subtitle' in b) || b.subtitle == null || (b.subtitle is string && b.subtitle.size() <= 240))
+        && (!('content' in b) || b.content == null || (b.content is string && b.content.size() <= 5000))
+        && (!('imageUrl' in b) || b.imageUrl == null || isSafeUrl(b.imageUrl))
+        && (!('secondaryImageUrl' in b) || b.secondaryImageUrl == null || isSafeUrl(b.secondaryImageUrl))
+        && (!('buttonText' in b) || b.buttonText == null || (b.buttonText is string && b.buttonText.size() <= 80))
+        && (!('buttonUrl' in b) || b.buttonUrl == null || isSafeUrl(b.buttonUrl))
+        && (!('items' in b) || b.items == null || (b.items is list && b.items.size() <= 30))
+        && (!('settings' in b) || b.settings == null || b.settings is map);
     }
 
     function isValidBoutique(data) {
@@ -263,7 +263,7 @@ service cloud.firestore {
 
     function isValidPage(data) {
       return data.keys().hasAll(['ownerUid', 'siteId', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'updatedAt'])
-        && data.keys().hasOnly(['ownerUid', 'siteId', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'isDemo', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'siteId', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'isDemo', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerUid)
         && isValidId(data.siteId)
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
@@ -283,7 +283,14 @@ service cloud.firestore {
         && (data.blocks.size() < 9 || isValidPageBlock(data.blocks[8]))
         && (data.blocks.size() < 10 || isValidPageBlock(data.blocks[9]))
         && (!('isDemo' in data) || data.isDemo is bool)
+        && (!('createdAt' in data) || data.createdAt is timestamp)
         && data.updatedAt is timestamp;
+    }
+
+    function isLegacyOrSitePageOwner() {
+      return isEmailAdmin()
+        || (('siteId' in existing()) && isSiteOwner(existing().siteId))
+        || (!('siteId' in existing()) && isStoreOwner() && ('ownerUid' in existing()) && existing().ownerUid == request.auth.uid);
     }
 
     match /boutiques/{boutiqueId} {
@@ -456,27 +463,39 @@ service cloud.firestore {
     match /pages/{pageId} {
       allow get: if isValidId(pageId)
         && (
-          existing().published == true
-          || (isVerified() && (existing().ownerUid == request.auth.uid || isEmailAdmin()))
+          (('published' in existing()) && existing().published == true)
+          || (isVerified() && ((('ownerUid' in existing()) && existing().ownerUid == request.auth.uid) || isEmailAdmin()))
         );
-      allow list: if existing().published == true
-        || (isVerified() && (existing().ownerUid == request.auth.uid || isEmailAdmin()));
+      allow list: if (('published' in existing()) && existing().published == true)
+        || (isVerified() && ((('ownerUid' in existing()) && existing().ownerUid == request.auth.uid) || isEmailAdmin()));
       allow create: if isValidId(pageId)
         && isValidPage(incoming())
-        && (isSiteOwner(incoming().siteId) || isEmailAdmin())
-        && (incoming().ownerUid == request.auth.uid || isEmailAdmin())
+        && (isEmailAdmin() || isSiteOwner(incoming().siteId))
+        && (isEmailAdmin() || incoming().ownerUid == request.auth.uid)
         && incoming().updatedAt == request.time;
       allow update: if isValidId(pageId)
         && isValidPage(incoming())
-        && (isSiteOwner(existing().siteId) || isEmailAdmin())
+        && isLegacyOrSitePageOwner()
         && incoming().ownerUid == existing().ownerUid
-        && incoming().siteId == existing().siteId
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'isDemo', 'updatedAt'
-        ]);
-      allow delete: if isValidId(pageId)
-        && (isSiteOwner(existing().siteId) || isEmailAdmin());
+        && (
+          (
+            ('siteId' in existing())
+            && incoming().siteId == existing().siteId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'isDemo', 'updatedAt'
+            ])
+          )
+          || (
+            !('siteId' in existing())
+            && incoming().siteId == 'main'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'siteId', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'isDemo', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(pageId) && isLegacyOrSitePageOwner();
     }
   }
 }
