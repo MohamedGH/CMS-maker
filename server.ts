@@ -3,6 +3,9 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { createContactRouter } from './src/lib/contactService.ts';
+import { createCommerceRouter } from './src/lib/commerceService.ts';
+import { fetchPublishedPagesAllSites } from './src/lib/firestorePublicRest.ts';
+import { buildXmlSitemap } from './src/utils/seo.ts';
 
 async function startServer() {
   const app = express();
@@ -16,9 +19,40 @@ async function startServer() {
   });
 
   app.use('/api/contact', createContactRouter());
+  app.use('/api/checkout', createCommerceRouter());
 
   app.use('/api/*', (_req, res) => {
     res.status(404).json({ ok: false, error: 'Route API introuvable.' });
+  });
+
+  app.get('/robots.txt', (req, res) => {
+    const base =
+      process.env.APP_URL?.trim().replace(/\/+$/, '') ||
+      `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    res.type('text/plain').send(
+      [
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /admin',
+        'Disallow: /owner',
+        'Disallow: /api/',
+        `Sitemap: ${base}/sitemap.xml`,
+      ].join('\n'),
+    );
+  });
+
+  app.get('/sitemap.xml', async (req, res) => {
+    const base =
+      process.env.APP_URL?.trim().replace(/\/+$/, '') ||
+      `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    try {
+      const publishedPages = await fetchPublishedPagesAllSites();
+      const xml = buildXmlSitemap(base, publishedPages);
+      res.type('application/xml').send(xml);
+    } catch {
+      const xml = buildXmlSitemap(base, []);
+      res.type('application/xml').send(xml);
+    }
   });
 
   if (!isProd) {

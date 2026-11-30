@@ -2,7 +2,7 @@
   "entities": {
     "BoutiqueConfig": {
       "title": "BoutiqueConfig",
-      "description": "Configuration publique et propriétaire de la boutique vitrine.",
+      "description": "Configuration publique et propriétaire d'une boutique vitrine multi-tenant.",
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 2, "maxLength": 80 },
@@ -11,15 +11,39 @@
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "currency": { "type": "string", "enum": ["EUR"] },
         "shopType": { "type": "string", "enum": ["boucherie", "boulangerie", "deco", "fleuriste", "epicerie"] },
+        "themeId": { "type": "string", "maxLength": 128 },
+        "themeTokens": { "type": "object" },
+        "headerMenu": { "type": "array" },
+        "footerMenu": { "type": "array" },
+        "seoTitle": { "type": "string", "maxLength": 160 },
+        "seoDescription": { "type": "string", "maxLength": 320 },
+        "ogImageUrl": { "type": "string", "maxLength": 500 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "tagline", "city", "ownerUid", "currency", "updatedAt"]
     },
-    "Product": {
-      "title": "Product",
-      "description": "Article privé propriétaire incluant prix d'achat, stock exact, seuil d'alerte et volume de ventes.",
+    "BoutiqueMember": {
+      "title": "BoutiqueMember",
+      "description": "Rôle RBAC par boutique (owner, manager, editor) pour gestion multi-utilisateurs.",
       "type": "object",
       "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "manager", "editor"] },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "invitedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "claimSourceId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "email", "role", "invitedByUid", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Article privé propriétaire incluant prix d'achat, stock exact, seuil d'alerte, variantes et volume de ventes.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 2, "maxLength": 120 },
         "sku": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -33,6 +57,7 @@
         "active": { "type": "boolean" },
         "featured": { "type": "boolean" },
         "salesCount": { "type": "integer" },
+        "variants": { "type": "array" },
         "isDemo": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -48,6 +73,7 @@
       "description": "Projection publique vitrine sans coût d'achat, seuil interne ni volume des ventes.",
       "type": "object",
       "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 2, "maxLength": 120 },
         "sku": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -59,6 +85,7 @@
         "imageUrl": { "type": "string", "maxLength": 500 },
         "active": { "type": "boolean" },
         "featured": { "type": "boolean" },
+        "variants": { "type": "array" },
         "isDemo": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -70,9 +97,10 @@
     },
     "ShopModule": {
       "title": "ShopModule",
-      "description": "Module fonctionnel activable pour la vitrine ou l'espace propriétaire.",
+      "description": "Module fonctionnel activable par boutique.",
       "type": "object",
       "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "key": { "type": "string", "minLength": 2, "maxLength": 60, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 2, "maxLength": 80 },
@@ -81,6 +109,7 @@
         "enabled": { "type": "boolean" },
         "promoCode": { "type": "string", "maxLength": 32 },
         "promoDiscountPct": { "type": "integer" },
+        "coupons": { "type": "array" },
         "pickupDelayHours": { "type": "integer" },
         "defaultLowStockThreshold": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -92,6 +121,7 @@
       "description": "Commande client passée via le module Commande en ligne.",
       "type": "object",
       "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "orderNumber": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "storeOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
@@ -107,6 +137,10 @@
         "itemsSummary": { "type": "string", "minLength": 2, "maxLength": 500 },
         "items": { "type": "array" },
         "status": { "type": "string", "enum": ["pending", "confirmed", "shipped", "cancelled"] },
+        "paymentProvider": { "type": "string", "enum": ["manual", "stripe"] },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "pending_checkout", "paid"] },
+        "stripeSessionId": { "type": "string", "maxLength": 200 },
+        "quoteSignature": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -122,6 +156,7 @@
       "description": "Journal d'audit des entrées et sorties de stock.",
       "type": "object",
       "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "productName": { "type": "string", "minLength": 1, "maxLength": 120 },
@@ -139,6 +174,7 @@
       "description": "Enregistrement analytique détaillé par ligne de vente.",
       "type": "object",
       "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -165,6 +201,7 @@
       "description": "Avis client publié sur un article de la vitrine.",
       "type": "object",
       "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "authorName": { "type": "string", "minLength": 2, "maxLength": 80 },
         "rating": { "type": "integer" },
@@ -177,7 +214,7 @@
     },
     "Page": {
       "title": "Page",
-      "description": "Page personnalisable du site web composée de blocs, rattachée à un siteId.",
+      "description": "Page personnalisable du site web composée de blocs et métadonnées SEO, rattachée à un siteId.",
       "type": "object",
       "properties": {
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -188,17 +225,76 @@
         "published": { "type": "boolean" },
         "order": { "type": "integer" },
         "blocks": { "type": "array" },
+        "seoTitle": { "type": "string", "maxLength": 160 },
+        "seoDescription": { "type": "string", "maxLength": 320 },
+        "ogImageUrl": { "type": "string", "maxLength": 500 },
+        "noIndex": { "type": "boolean" },
         "isDemo": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerUid", "siteId", "title", "slug", "isHomepage", "published", "order", "blocks", "updatedAt"]
+    },
+    "ThemePreset": {
+      "title": "ThemePreset",
+      "description": "Thème personnalisé enregistré et réutilisable par boutique.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "tokens": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "ownerUid", "name", "tokens", "updatedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Média stocké dans le cloud (image WebP optimisée, vidéo ou document) avec métadonnées.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "altText": { "type": "string", "maxLength": 240 },
+        "type": { "type": "string", "enum": ["image", "video", "document"] },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "storagePath": { "type": "string", "maxLength": 300 },
+        "folder": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tags": { "type": "array" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "sizeBytes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "ownerUid", "title", "type", "mimeType", "url", "folder", "tags", "createdAt", "updatedAt"]
+    },
+    "ReusableBlockTemplate": {
+      "title": "ReusableBlockTemplate",
+      "description": "Modèle de bloc réutilisable enregistré dans la bibliothèque du site.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "block": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "ownerUid", "name", "category", "block", "updatedAt"]
     }
   },
   "firestore": {
     "/boutiques/{boutiqueId}": {
       "schema": { "$ref": "#/entities/BoutiqueConfig" },
-      "description": "Configuration publique et identifiant propriétaire de la boutique."
+      "description": "Configuration publique et identifiant propriétaire de chaque boutique."
+    },
+    "/boutique_members/{memberId}": {
+      "schema": { "$ref": "#/entities/BoutiqueMember" },
+      "description": "Membres et rôles RBAC rattachés à chaque boutique."
     },
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
@@ -210,11 +306,11 @@
     },
     "/modules/{moduleId}": {
       "schema": { "$ref": "#/entities/ShopModule" },
-      "description": "Modules fonctionnels activables par le propriétaire."
+      "description": "Modules fonctionnels activables par boutique."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Commandes clients (PII isolée, lecture restreinte au propriétaire/admin)."
+      "description": "Commandes clients (PII isolée, lecture restreinte au propriétaire/manager/admin)."
     },
     "/stock_movements/{movementId}": {
       "schema": { "$ref": "#/entities/StockMovement" },
@@ -230,7 +326,19 @@
     },
     "/pages/{pageId}": {
       "schema": { "$ref": "#/entities/Page" },
-      "description": "Pages CMS du site (brouillons privés au propriétaire du site, publiées lisibles publiquement)."
+      "description": "Pages CMS du site (brouillons privés au propriétaire/éditeur du site, publiées lisibles publiquement)."
+    },
+    "/themes/{themeId}": {
+      "schema": { "$ref": "#/entities/ThemePreset" },
+      "description": "Thèmes personnalisés par boutique."
+    },
+    "/media_assets/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Médiathèque cloud persistante par boutique."
+    },
+    "/reusable_blocks/{templateId}": {
+      "schema": { "$ref": "#/entities/ReusableBlockTemplate" },
+      "description": "Bibliothèque de blocs réutilisables par boutique."
     }
   }
 }

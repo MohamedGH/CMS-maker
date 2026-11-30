@@ -5,9 +5,13 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
+import { terminate } from 'firebase/firestore';
+import { db } from '../src/firebase';
 
 import {
+  buildAdminPath,
   buildPagePath,
+  canRolePerform,
   computeStockAvailability,
   filterStorefrontProducts,
   isSafeUrl,
@@ -90,14 +94,14 @@ describe('1. Firestore Security Rules Hardening', () => {
     assert.match(validator, /publicStock/);
   });
 
-  it('blocks public read/list of draft pages and enforces siteId ownership + URL validation', () => {
+  it('blocks public read/list of draft pages and enforces siteId RBAC ownership + URL validation', () => {
     const pagesMatch = rulesText.match(/match \/pages\/\{pageId\}[\s\S]*?\n    \}/);
     assert.ok(pagesMatch, 'Expected /pages rule block');
     const pagesBlock = pagesMatch[0];
     assert.match(pagesBlock, /existing\(\)\.published == true/);
-    assert.match(pagesBlock, /isSiteOwner\(incoming\(\)\.siteId\)/);
+    assert.match(pagesBlock, /isSiteMemberRole\(incoming\(\)\.siteId, \['owner', 'editor'\]\)/);
     assert.match(pagesBlock, /isLegacyOrSitePageOwner\(\)/);
-    assert.match(rulesText, /isSiteOwner\(existing\(\)\.siteId\)/);
+    assert.match(rulesText, /isSiteMemberRole\(existing\(\)\.siteId, \['owner', 'editor'\]\)/);
     assert.match(rulesText, /function isSafeUrl\(u\)/);
     assert.match(rulesText, /javascript\|data\|vbscript\|file\|blob/);
   });
@@ -150,14 +154,24 @@ describe('2. Draft Isolation & Storefront Routing Engine', () => {
     );
   });
 
-  it('parses and builds real History API URLs cleanly', () => {
-    assert.deepEqual(parseAppRoute('/'), { mode: 'storefront', pageSlug: null });
-    assert.deepEqual(parseAppRoute('/catalogue'), { mode: 'storefront', pageSlug: 'catalogue' });
-    assert.deepEqual(parseAppRoute('/Catalogue/'), { mode: 'storefront', pageSlug: 'catalogue' });
-    assert.deepEqual(parseAppRoute('/admin'), { mode: 'owner' });
-    assert.deepEqual(parseAppRoute('/owner'), { mode: 'owner' });
+  it('parses and builds real multi-store History API URLs cleanly', () => {
+    assert.deepEqual(parseAppRoute('/'), { mode: 'storefront', siteId: 'main', pageSlug: null });
+    assert.deepEqual(parseAppRoute('/catalogue'), { mode: 'storefront', siteId: 'main', pageSlug: 'catalogue' });
+    assert.deepEqual(parseAppRoute('/Catalogue/'), { mode: 'storefront', siteId: 'main', pageSlug: 'catalogue' });
+    assert.deepEqual(parseAppRoute('/admin'), { mode: 'owner', siteId: 'main' });
+    assert.deepEqual(parseAppRoute('/owner'), { mode: 'owner', siteId: 'main' });
+
+    assert.deepEqual(parseAppRoute('/s/ma-boucherie'), { mode: 'storefront', siteId: 'ma-boucherie', pageSlug: null });
+    assert.deepEqual(parseAppRoute('/s/ma-boucherie/catalogue'), { mode: 'storefront', siteId: 'ma-boucherie', pageSlug: 'catalogue' });
+    assert.deepEqual(parseAppRoute('/s/ma-boucherie/admin'), { mode: 'owner', siteId: 'ma-boucherie' });
+    assert.deepEqual(parseAppRoute('/', '?site=boulangerie_lyon'), { mode: 'storefront', siteId: 'boulangerie_lyon', pageSlug: null });
+
     assert.equal(buildPagePath('home', true), '/');
     assert.equal(buildPagePath('contact-atelier', false), '/contact-atelier');
+    assert.equal(buildPagePath('home', true, 'ma-boucherie'), '/s/ma-boucherie');
+    assert.equal(buildPagePath('contact', false, 'ma-boucherie'), '/s/ma-boucherie/contact');
+    assert.equal(buildAdminPath('main'), '/admin');
+    assert.equal(buildAdminPath('ma-boucherie'), '/s/ma-boucherie/admin');
   });
 });
 
@@ -236,15 +250,40 @@ describe('4. Product Projection & Featured Filtering', () => {
     assert.deepEqual(filteredGrid.map((p) => p.id), ['p1']);
   });
 
-  it('builds PublicProduct without private commercial fields', () => {
-    const pub = toPublicProduct(products[0], false) as unknown as Record<string, unknown>;
+  it('builds PublicProduct without private commercial fields and masks variant stock when hidden', () => {
+    const productWithVariants = makeProduct({
+      id: 'p_var',
+      name: 'Côte choisie',
+      sku: 'COTE1',
+      variants: [
+        { id: 'v1', label: '1 kg', skuSuffix: '1KG', priceDelta: 0, stock: 7 },
+        { id: 'v2', label: '1.5 kg', skuSuffix: '15KG', priceDelta: 14, stock: 0 },
+      ],
+    });
+    const pub = toPublicProduct(productWithVariants, false) as unknown as Record<string, unknown>;
     assert.equal('costPrice' in pub, false);
     assert.equal('lowStockThreshold' in pub, false);
     assert.equal('salesCount' in pub, false);
     assert.equal(pub.publicStock, null);
+    const pubVariants = pub.variants as Array<{ id: string; stock: number }>;
+    assert.equal(pubVariants[0].stock, 1);
+    assert.equal(pubVariants[1].stock, 0);
+
     assert.equal(computeStockAvailability(0, 4), 'out_of_stock');
     assert.equal(computeStockAvailability(4, 4), 'low_stock');
     assert.equal(computeStockAvailability(9, 4), 'in_stock');
+  });
+
+  it('enforces RBAC role permissions accurately', () => {
+    assert.equal(canRolePerform('owner', 'manage_team'), true);
+    assert.equal(canRolePerform('admin', 'manage_store_settings'), true);
+    assert.equal(canRolePerform('manager', 'manage_orders'), true);
+    assert.equal(canRolePerform('manager', 'manage_pages'), false);
+    assert.equal(canRolePerform('manager', 'manage_team'), false);
+    assert.equal(canRolePerform('editor', 'manage_pages'), true);
+    assert.equal(canRolePerform('editor', 'manage_themes'), true);
+    assert.equal(canRolePerform('editor', 'manage_orders'), false);
+    assert.equal(canRolePerform('editor', 'manage_products'), false);
   });
 });
 
@@ -332,8 +371,10 @@ describe('6. Real Backend Contact Endpoint (/api/contact)', () => {
   }
 
   after(async () => {
+    server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(tempDir, { recursive: true, force: true });
+    await terminate(db).catch(() => undefined);
   });
 
   it('rejects honeypot spam with HTTP 400', async () => {

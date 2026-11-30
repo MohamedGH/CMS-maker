@@ -1,10 +1,13 @@
 import type {
   BlockSettings,
   BlockType,
+  NavMenuItem,
   Page,
   PageBlock,
   Product,
+  ProductVariant,
   PublicProduct,
+  SiteRole,
   StockAvailability,
   StorefrontProduct,
 } from '../types';
@@ -41,27 +44,31 @@ export function sanitizeSlug(value: string, maxLength = 60): string {
 }
 
 export function isSlugUnique(
-  pages: Pick<Page, 'id' | 'slug'>[],
+  pages: Pick<Page, 'id' | 'slug' | 'siteId'>[],
   slug: string,
   excludePageId?: string,
+  siteId?: string,
 ): boolean {
   const normalized = sanitizeSlug(slug);
-  return !pages.some(
-    (p) => p.id !== excludePageId && sanitizeSlug(p.slug) === normalized,
-  );
+  return !pages.some((p) => {
+    if (p.id === excludePageId) return false;
+    if (siteId && (p.siteId || 'main') !== siteId) return false;
+    return sanitizeSlug(p.slug) === normalized;
+  });
 }
 
 export function makeUniqueSlug(
-  pages: Pick<Page, 'id' | 'slug'>[],
+  pages: Pick<Page, 'id' | 'slug' | 'siteId'>[],
   desiredSlug: string,
   excludePageId?: string,
+  siteId?: string,
 ): string {
   const base = sanitizeSlug(desiredSlug, 50);
-  if (isSlugUnique(pages, base, excludePageId)) return base;
+  if (isSlugUnique(pages, base, excludePageId, siteId)) return base;
   let counter = 2;
   while (counter < 1000) {
     const candidate = `${base}-${counter}`.slice(0, 60);
-    if (isSlugUnique(pages, candidate, excludePageId)) {
+    if (isSlugUnique(pages, candidate, excludePageId, siteId)) {
       return candidate;
     }
     counter += 1;
@@ -130,27 +137,61 @@ export function resolveStorefrontPage(
 }
 
 export type AppRoute =
-  | { mode: 'owner' }
-  | { mode: 'storefront'; pageSlug: string | null };
+  | { mode: 'owner'; siteId: string }
+  | { mode: 'storefront'; siteId: string; pageSlug: string | null };
 
-export function parseAppRoute(pathname: string): AppRoute {
+export function parseAppRoute(pathname: string, search = ''): AppRoute {
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const querySite = params.get('site')?.trim();
+  const safeQuerySite =
+    querySite && /^[a-zA-Z0-9_-]{1,64}$/.test(querySite) ? querySite : 'main';
+
   const clean = (pathname || '/').trim().replace(/\/+$/, '') || '/';
-  if (clean === '/admin' || clean === '/owner' || clean.startsWith('/admin/')) {
-    return { mode: 'owner' };
+  const segments = clean.replace(/^\/+/, '').split('/').filter(Boolean);
+
+  if (segments[0] === 'admin' || segments[0] === 'owner') {
+    const siteSegment =
+      segments[1] && /^[a-zA-Z0-9_-]{1,64}$/.test(segments[1])
+        ? segments[1]
+        : safeQuerySite;
+    return { mode: 'owner', siteId: siteSegment };
   }
+
+  if (segments[0] === 's' && segments[1] && /^[a-zA-Z0-9_-]{1,64}$/.test(segments[1])) {
+    const siteId = segments[1];
+    if (segments[2] === 'admin' || segments[2] === 'owner') {
+      return { mode: 'owner', siteId };
+    }
+    return {
+      mode: 'storefront',
+      siteId,
+      pageSlug: segments[2] ? sanitizeSlug(segments[2]) : null,
+    };
+  }
+
   if (clean === '/' || clean === '') {
-    return { mode: 'storefront', pageSlug: null };
+    return { mode: 'storefront', siteId: safeQuerySite, pageSlug: null };
   }
-  const firstSegment = clean.replace(/^\/+/, '').split('/')[0];
+
   return {
     mode: 'storefront',
-    pageSlug: firstSegment ? sanitizeSlug(firstSegment) : null,
+    siteId: safeQuerySite,
+    pageSlug: segments[0] ? sanitizeSlug(segments[0]) : null,
   };
 }
 
-export function buildPagePath(slug?: string | null, isHomepage?: boolean): string {
-  if (isHomepage || !slug) return '/';
-  return `/${sanitizeSlug(slug)}`;
+export function buildPagePath(
+  slug?: string | null,
+  isHomepage?: boolean,
+  siteId = 'main',
+): string {
+  const prefix = siteId && siteId !== 'main' ? `/s/${siteId}` : '';
+  if (isHomepage || !slug) return prefix || '/';
+  return `${prefix}/${sanitizeSlug(slug)}`;
+}
+
+export function buildAdminPath(siteId = 'main'): string {
+  return siteId && siteId !== 'main' ? `/s/${siteId}/admin` : '/admin';
 }
 
 export function isSafeUrl(url?: string | null): boolean {
@@ -282,6 +323,48 @@ export function sanitizePageBlocksForStorage(
   });
 }
 
+export function sanitizeNavMenuItems(items: NavMenuItem[] = []): NavMenuItem[] {
+  return items
+    .slice(0, 20)
+    .map((item, idx): NavMenuItem => {
+      const location: NavMenuItem['location'] =
+        item.location === 'footer' || item.location === 'both'
+          ? item.location
+          : 'header';
+      return {
+        id:
+          item.id && /^[a-zA-Z0-9_-]{1,64}$/.test(item.id)
+            ? item.id
+            : `nav_${idx}_${Date.now().toString(36)}`,
+        label: String(item.label || 'Lien').trim().slice(0, 60) || 'Lien',
+        url: sanitizeSafeUrl(item.url, '/'),
+        location,
+        order: Math.max(0, Math.min(100, Math.round(Number(item.order) || idx))),
+        visible: item.visible !== false,
+      };
+    })
+    .sort((a, b) => a.order - b.order);
+}
+
+export function sanitizeVariants(variants?: ProductVariant[]): ProductVariant[] | undefined {
+  if (!Array.isArray(variants) || variants.length === 0) return undefined;
+  return variants.slice(0, 20).map((v, idx) => ({
+    id:
+      v.id && /^[a-zA-Z0-9_-]{1,64}$/.test(v.id)
+        ? v.id
+        : `var_${idx + 1}`,
+    label: String(v.label || `Option ${idx + 1}`).trim().slice(0, 60) || `Option ${idx + 1}`,
+    skuSuffix: String(v.skuSuffix || `V${idx + 1}`)
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 16) || `V${idx + 1}`,
+    priceDelta: Number.isFinite(Number(v.priceDelta))
+      ? Number(Number(v.priceDelta).toFixed(2))
+      : 0,
+    stock: Math.max(0, Math.round(Number(v.stock) || 0)),
+  }));
+}
+
 export function computeStockAvailability(
   stock: number,
   lowStockThreshold: number,
@@ -321,9 +404,14 @@ export function toPublicProduct(
     product.ownerUid && /^[a-zA-Z0-9_-]{1,128}$/.test(product.ownerUid)
       ? product.ownerUid
       : 'owner';
+  const variants = sanitizeVariants(product.variants)?.map((v) => ({
+    ...v,
+    stock: exposeExactStock ? v.stock : v.stock > 0 ? 1 : 0,
+  }));
 
   return {
     id: product.id,
+    siteId: product.siteId || 'main',
     ownerUid: safeOwner,
     name: clampString(product.name, 'Article', 2, 120),
     sku: sanitizeSkuForRule(product.sku),
@@ -335,6 +423,7 @@ export function toPublicProduct(
     imageUrl: sanitizeSafeUrl(product.imageUrl, ''),
     active: Boolean(product.active),
     featured: Boolean(product.featured),
+    ...(variants ? { variants } : {}),
     ...(product.isDemo !== undefined ? { isDemo: Boolean(product.isDemo) } : {}),
   };
 }
@@ -361,7 +450,19 @@ export function getPublicProductStock(
   return product.stock;
 }
 
-export function getMaxOrderableQty(product: StorefrontProduct): number {
+export function getMaxOrderableQty(
+  product: StorefrontProduct,
+  variantId?: string,
+): number {
+  if (variantId && product.variants?.length) {
+    const v = product.variants.find((item) => item.id === variantId);
+    if (v) {
+      if (v.stock <= 0) return 0;
+      const pubStock = getPublicProductStock(product);
+      if (typeof pubStock === 'number') return Math.max(0, v.stock);
+      return 20;
+    }
+  }
   const availability = getProductAvailability(product);
   if (availability === 'out_of_stock') return 0;
   const publicStock = getPublicProductStock(product);
@@ -369,4 +470,41 @@ export function getMaxOrderableQty(product: StorefrontProduct): number {
     return Math.max(0, publicStock);
   }
   return 20;
+}
+
+export function canRolePerform(
+  role: SiteRole,
+  action:
+    | 'view_overview'
+    | 'manage_pages'
+    | 'manage_themes'
+    | 'manage_media'
+    | 'manage_products'
+    | 'manage_inventory'
+    | 'manage_orders'
+    | 'view_analytics'
+    | 'manage_modules'
+    | 'manage_team'
+    | 'manage_store_settings',
+): boolean {
+  if (role === 'admin' || role === 'owner') return true;
+  if (role === 'manager') {
+    return [
+      'view_overview',
+      'manage_products',
+      'manage_inventory',
+      'manage_orders',
+      'view_analytics',
+      'manage_media',
+    ].includes(action);
+  }
+  if (role === 'editor') {
+    return [
+      'view_overview',
+      'manage_pages',
+      'manage_themes',
+      'manage_media',
+    ].includes(action);
+  }
+  return false;
 }

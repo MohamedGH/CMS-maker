@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
+  CreditCard,
   MapPin,
   Minus,
   Plus,
@@ -15,9 +16,11 @@ import {
 import {
   BoutiqueConfig,
   CartItem,
+  CheckoutSessionResult,
   DeliveryMode,
   ModuleKey,
   Order,
+  OrderQuoteResult,
   Page,
   ProductReview,
   ShopModule,
@@ -31,18 +34,28 @@ import {
   SHOP_TYPE_PRESETS,
 } from '../data/seedData';
 import {
+  buildAdminPath,
   buildPagePath,
   getMaxOrderableQty,
   getProductAvailability,
   getPublicProductStock,
   isProductOrderable,
   resolveStorefrontPage,
+  sanitizeSafeUrl,
 } from '../utils/cms';
+import {
+  DEFAULT_THEME_TOKENS,
+  sanitizeThemeTokens,
+  themeToCssVars,
+} from '../utils/themes';
+import { applyDocumentSeo } from '../utils/seo';
 import { ProductImage } from './ProductImage';
 import { PageRenderer } from './PageRenderer';
 
 interface StorefrontViewProps {
+  siteId: string;
   boutique: BoutiqueConfig;
+  accessibleBoutiques?: BoutiqueConfig[];
   shopType: ShopType;
   products: StorefrontProduct[];
   pages: Page[];
@@ -64,6 +77,10 @@ interface StorefrontViewProps {
     subtotal: number;
     total: number;
     items: CartItem[];
+    paymentProvider?: 'manual' | 'stripe';
+    paymentStatus?: 'unpaid' | 'pending_checkout' | 'paid';
+    stripeSessionId?: string;
+    quoteSignature?: string;
   }) => Promise<Order>;
   onSubmitReview: (payload: {
     productId: string;
@@ -73,8 +90,14 @@ interface StorefrontViewProps {
   }) => Promise<void>;
 }
 
+function cartLineKey(productId: string, variantId?: string): string {
+  return variantId ? `${productId}::${variantId}` : productId;
+}
+
 export function StorefrontView({
+  siteId,
   boutique,
+  accessibleBoutiques = [],
   shopType,
   products,
   pages,
@@ -89,6 +112,12 @@ export function StorefrontView({
   onSubmitReview,
 }: StorefrontViewProps) {
   const preset = SHOP_TYPE_PRESETS[shopType];
+  const themeTokens = useMemo(
+    () => sanitizeThemeTokens(boutique.themeTokens || DEFAULT_THEME_TOKENS),
+    [boutique.themeTokens],
+  );
+  const themeCssVars = useMemo(() => themeToCssVars(themeTokens), [themeTokens]);
+
   const pageResolution = useMemo(
     () => resolveStorefrontPage(pages, routeSlug),
     [pages, routeSlug],
@@ -96,11 +125,13 @@ export function StorefrontView({
   const publishedPages = pageResolution.publishedPages;
   const activePage = pageResolution.page;
   const isNotFoundPage = Boolean(routeSlug) && pageResolution.isNotFound;
+
   const [selectedCategory, setSelectedCategory] = useState<string>('Tous');
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<StorefrontProduct | null>(null);
+  const [selectedVariantId, setSelectedVariantId] = useState<string>('');
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<{ code: string; pct: number } | null>(null);
   const [promoFeedback, setPromoFeedback] = useState<string | null>(null);
@@ -115,6 +146,7 @@ export function StorefrontView({
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
+  const [stripeBanner, setStripeBanner] = useState<'success' | 'cancelled' | null>(null);
 
   // Review state
   const [reviewAuthor, setReviewAuthor] = useState('');
@@ -133,6 +165,36 @@ export function StorefrontView({
     () => products.filter((p) => p.active),
     [products],
   );
+
+  // Apply dynamic SEO title, meta, OG tags, canonical & Schema.org JSON-LD
+  useEffect(() => {
+    applyDocumentSeo({
+      boutique: { ...boutique, id: siteId },
+      page: activePage,
+      products: activeProducts,
+    });
+  }, [boutique, siteId, activePage, activeProducts]);
+
+  // Handle Stripe checkout redirect return status
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get('checkout');
+    if (status === 'success') setStripeBanner('success');
+    else if (status === 'cancelled') setStripeBanner('cancelled');
+  }, [routeSlug, siteId]);
+
+  // Select default variant whenever modal product changes
+  useEffect(() => {
+    if (selectedProduct?.variants?.length) {
+      const firstInStock =
+        selectedProduct.variants.find((v) => v.stock > 0) ||
+        selectedProduct.variants[0];
+      setSelectedVariantId(firstInStock.id);
+    } else {
+      setSelectedVariantId('');
+    }
+  }, [selectedProduct]);
 
   const categories = useMemo(() => {
     const set = new Set<string>(activeProducts.map((p) => p.category));
@@ -153,13 +215,64 @@ export function StorefrontView({
     });
   }, [activeProducts, selectedCategory, searchQuery]);
 
+  const resolveMenuPath = (rawUrl: string): string => {
+    const safe = sanitizeSafeUrl(rawUrl, '/');
+    if (siteId !== 'main' && safe.startsWith('/') && !safe.startsWith('/s/') && !safe.startsWith('/admin')) {
+      return safe === '/' ? `/s/${siteId}` : `/s/${siteId}${safe}`;
+    }
+    return safe;
+  };
+
+  const headerNavLinks = useMemo(() => {
+    const configured = (boutique.headerMenu || []).filter((m) => m.visible);
+    if (configured.length > 0) {
+      return configured.map((m) => ({
+        id: m.id,
+        label: m.label,
+        path: resolveMenuPath(m.url),
+      }));
+    }
+    return publishedPages.map((pg) => ({
+      id: pg.id,
+      label: pg.title,
+      path: buildPagePath(pg.slug, pg.isHomepage, siteId),
+    }));
+  }, [boutique.headerMenu, publishedPages, siteId]);
+
+  const footerNavLinks = useMemo(() => {
+    const configured = (boutique.footerMenu || []).filter((m) => m.visible);
+    if (configured.length > 0) {
+      return configured.map((m) => ({
+        id: m.id,
+        label: m.label,
+        path: resolveMenuPath(m.url),
+      }));
+    }
+    return publishedPages.map((pg) => ({
+      id: pg.id,
+      label: pg.title,
+      path: buildPagePath(pg.slug, pg.isHomepage, siteId),
+    }));
+  }, [boutique.footerMenu, publishedPages, siteId]);
+
+  const homePath = buildPagePath(null, true, siteId);
+  const adminPath = buildAdminPath(siteId);
+
   const cartCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
     [cart],
   );
 
   const subtotal = useMemo(
-    () => cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0),
+    () =>
+      Number(
+        cart
+          .reduce(
+            (sum, item) => sum + (item.unitPrice ?? item.product.price) * item.quantity,
+            0,
+          )
+          .toFixed(2),
+      ),
     [cart],
   );
 
@@ -170,29 +283,76 @@ export function StorefrontView({
 
   const finalTotal = Math.max(0, Number((subtotal - discountAmount).toFixed(2)));
 
-  const handleAddToCart = (product: StorefrontProduct) => {
-    const maxQty = getMaxOrderableQty(product);
+  const activeVariant = useMemo(() => {
+    if (!selectedProduct?.variants?.length) return null;
+    return (
+      selectedProduct.variants.find((v) => v.id === selectedVariantId) ||
+      selectedProduct.variants[0]
+    );
+  }, [selectedProduct, selectedVariantId]);
+
+  const handleAddToCart = (
+    product: StorefrontProduct,
+    variantId?: string,
+  ) => {
+    const chosenVariant =
+      variantId && product.variants?.length
+        ? product.variants.find((v) => v.id === variantId)
+        : product.variants?.length
+          ? product.variants.find((v) => v.stock > 0) || product.variants[0]
+          : undefined;
+    const maxQty = getMaxOrderableQty(product, chosenVariant?.id);
     if (!onlineOrderingEnabled || maxQty <= 0) return;
+
+    const effectiveUnitPrice = Math.max(
+      0,
+      Number((product.price + (chosenVariant?.priceDelta || 0)).toFixed(2)),
+    );
+
     setConfirmedOrder(null);
     setCart((prev) => {
-      const existing = prev.find((i) => i.product.id === product.id);
+      const targetKey = cartLineKey(product.id, chosenVariant?.id);
+      const existing = prev.find(
+        (i) => cartLineKey(i.product.id, i.variantId) === targetKey,
+      );
       if (existing) {
         const nextQty = Math.min(maxQty, existing.quantity + 1);
         return prev.map((i) =>
-          i.product.id === product.id ? { ...i, quantity: nextQty } : i,
+          cartLineKey(i.product.id, i.variantId) === targetKey
+            ? { ...i, quantity: nextQty }
+            : i,
         );
       }
-      return [...prev, { product, quantity: 1 }];
+      return [
+        ...prev,
+        {
+          product,
+          variantId: chosenVariant?.id,
+          variantLabel: chosenVariant?.label,
+          unitPrice: effectiveUnitPrice,
+          quantity: 1,
+        },
+      ];
     });
     setIsCartOpen(true);
   };
 
-  const handleUpdateQty = (productId: string, delta: number) => {
+  const handleUpdateQty = (
+    productId: string,
+    variantId: string | undefined,
+    delta: number,
+  ) => {
+    const targetKey = cartLineKey(productId, variantId);
     setCart((prev) =>
       prev
         .map((item) => {
-          if (item.product.id !== productId) return item;
-          const maxQty = Math.max(1, getMaxOrderableQty(item.product));
+          if (cartLineKey(item.product.id, item.variantId) !== targetKey) {
+            return item;
+          }
+          const maxQty = Math.max(
+            1,
+            getMaxOrderableQty(item.product, item.variantId),
+          );
           const nextQty = Math.min(maxQty, item.quantity + delta);
           return { ...item, quantity: nextQty };
         })
@@ -201,13 +361,42 @@ export function StorefrontView({
   };
 
   const handleApplyPromo = () => {
-    const configuredCode = (modules.promotions?.promoCode || '').trim().toUpperCase();
-    const configuredPct = modules.promotions?.promoDiscountPct || 0;
     const entered = promoInput.trim().toUpperCase();
     if (!entered) {
       setPromoFeedback('Saisissez un code promotionnel.');
       return;
     }
+
+    const activeCoupons = (modules.promotions?.coupons || []).filter(
+      (c) => c.active,
+    );
+    const matchedCoupon = activeCoupons.find(
+      (c) => c.code.trim().toUpperCase() === entered,
+    );
+
+    if (matchedCoupon) {
+      const minSub = matchedCoupon.minSubtotal ?? 0;
+      if (subtotal < minSub) {
+        setAppliedPromo(null);
+        setPromoFeedback(
+          `Minimum de commande requis : ${formatCurrency(minSub)} pour ${matchedCoupon.code}.`,
+        );
+        return;
+      }
+      setAppliedPromo({
+        code: matchedCoupon.code.trim().toUpperCase(),
+        pct: matchedCoupon.discountPct,
+      });
+      setPromoFeedback(
+        `Remise de ${matchedCoupon.discountPct}% appliquée (${matchedCoupon.code}).`,
+      );
+      return;
+    }
+
+    const configuredCode = (modules.promotions?.promoCode || '')
+      .trim()
+      .toUpperCase();
+    const configuredPct = modules.promotions?.promoDiscountPct || 0;
     if (configuredCode && entered === configuredCode && configuredPct > 0) {
       setAppliedPromo({ code: configuredCode, pct: configuredPct });
       setPromoFeedback(`Remise de ${configuredPct}% appliquée (${configuredCode}).`);
@@ -217,11 +406,7 @@ export function StorefrontView({
     }
   };
 
-  const handleCheckoutSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setOrderError(null);
-    if (cart.length === 0) return;
-
+  const validateCustomerFields = () => {
     const cleanName = sanitizeText(customerName, 100);
     const cleanEmail = sanitizeText(customerEmail, 120);
     const cleanPhone = sanitizeText(customerPhone, 32);
@@ -232,26 +417,139 @@ export function StorefrontView({
 
     if (cleanName.length < 2 || cleanEmail.length < 5 || cleanPhone.length < 6) {
       setOrderError('Veuillez renseigner votre nom, e-mail et téléphone.');
-      return;
+      return null;
     }
     if (deliveryMode === 'delivery' && cleanAddr.length < 5) {
       setOrderError('Veuillez indiquer une adresse de livraison complète.');
-      return;
+      return null;
     }
+    return { cleanName, cleanEmail, cleanPhone, cleanAddr };
+  };
+
+  const handleCheckoutSubmit = async (
+    e: React.FormEvent,
+    paymentIntent: 'manual' | 'stripe' = 'manual',
+  ) => {
+    e.preventDefault();
+    setOrderError(null);
+    if (cart.length === 0) return;
+
+    const fields = validateCustomerFields();
+    if (!fields) return;
 
     setIsSubmittingOrder(true);
     try {
+      let authoritativeSubtotal = subtotal;
+      let authoritativeDiscount = discountAmount;
+      let authoritativeTotal = finalTotal;
+      let authoritativePromo = appliedPromo ? appliedPromo.code : '';
+      let quoteSignature: string | undefined;
+      let paymentProvider: 'manual' | 'stripe' = 'manual';
+      let paymentStatus: 'unpaid' | 'pending_checkout' = 'unpaid';
+      let stripeSessionId: string | undefined;
+
+      const quoteItems = cart.map((ci) => ({
+        productId: ci.product.id,
+        variantId: ci.variantId,
+        quantity: ci.quantity,
+      }));
+
+      if (isPersistedStore) {
+        if (paymentIntent === 'stripe') {
+          const stripeRes = await fetch('/api/checkout/create-session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              siteId,
+              items: quoteItems,
+              promoCode: appliedPromo?.code || '',
+              customerEmail: fields.cleanEmail,
+            }),
+          });
+          const stripeData = (await stripeRes.json()) as CheckoutSessionResult;
+
+          if (!stripeData.configured) {
+            setOrderError(
+              'Le paiement par carte Stripe n’est pas configuré sur ce serveur. Validez votre commande en règlement boutique/livraison.',
+            );
+            return;
+          }
+          if (!stripeRes.ok || !stripeData.ok || !stripeData.checkoutUrl || !stripeData.quote) {
+            setOrderError(
+              stripeData.error || 'Impossible d’ouvrir la session Stripe.',
+            );
+            return;
+          }
+
+          authoritativeSubtotal = stripeData.quote.subtotal;
+          authoritativeDiscount = stripeData.quote.discountAmount;
+          authoritativeTotal = stripeData.quote.total;
+          authoritativePromo = stripeData.quote.promoCodeApplied;
+          quoteSignature = stripeData.quote.signature;
+          paymentProvider = 'stripe';
+          paymentStatus = 'pending_checkout';
+          stripeSessionId = stripeData.sessionId;
+
+          await onPlaceOrder({
+            customerName: fields.cleanName,
+            customerEmail: fields.cleanEmail,
+            customerPhone: fields.cleanPhone,
+            deliveryMode: clickCollectEnabled ? deliveryMode : 'delivery',
+            shippingAddress: fields.cleanAddr,
+            promoCodeApplied: authoritativePromo,
+            discountAmount: authoritativeDiscount,
+            subtotal: authoritativeSubtotal,
+            total: authoritativeTotal,
+            items: cart,
+            paymentProvider,
+            paymentStatus,
+            stripeSessionId,
+            quoteSignature,
+          });
+          window.location.assign(stripeData.checkoutUrl);
+          return;
+        }
+
+        // Standard authoritative quote check before order creation
+        try {
+          const quoteRes = await fetch('/api/checkout/quote', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              siteId,
+              items: quoteItems,
+              promoCode: appliedPromo?.code || '',
+            }),
+          });
+          const quote = (await quoteRes.json()) as OrderQuoteResult;
+          if (!quoteRes.ok || !quote.ok) {
+            setOrderError(quote.error || 'Vérification tarifaire refusée.');
+            return;
+          }
+          authoritativeSubtotal = quote.subtotal;
+          authoritativeDiscount = quote.discountAmount;
+          authoritativeTotal = quote.total;
+          authoritativePromo = quote.promoCodeApplied;
+          quoteSignature = quote.signature;
+        } catch {
+          // If offline/server quote unreachable, runTransaction inside handlePlaceOrder still enforces authoritative Firestore prices & stock.
+        }
+      }
+
       const created = await onPlaceOrder({
-        customerName: cleanName,
-        customerEmail: cleanEmail,
-        customerPhone: cleanPhone,
+        customerName: fields.cleanName,
+        customerEmail: fields.cleanEmail,
+        customerPhone: fields.cleanPhone,
         deliveryMode: clickCollectEnabled ? deliveryMode : 'delivery',
-        shippingAddress: cleanAddr,
-        promoCodeApplied: appliedPromo ? appliedPromo.code : '',
-        discountAmount,
-        subtotal,
-        total: finalTotal,
+        shippingAddress: fields.cleanAddr,
+        promoCodeApplied: authoritativePromo,
+        discountAmount: authoritativeDiscount,
+        subtotal: authoritativeSubtotal,
+        total: authoritativeTotal,
         items: cart,
+        paymentProvider,
+        paymentStatus,
+        quoteSignature,
       });
       setConfirmedOrder(created);
       setCart([]);
@@ -335,10 +633,24 @@ export function StorefrontView({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-[#18181B] flex flex-col">
-      {/* Optional slim promotional bar controlled by the Promotions module */}
+    <div
+      style={{
+        ...themeCssVars,
+        backgroundColor: themeTokens.canvasBg,
+        color: themeTokens.textPrimary,
+        fontFamily: themeTokens.bodyFont,
+      }}
+      className="min-h-screen flex flex-col"
+    >
+      {/* Optional slim promotional bar controlled by Promotions module */}
       {promotionsEnabled && !promoDismissed && modules.promotions?.promoCode && (
-        <div className="h-9 bg-[#1B4332] text-[#FAF9F6] px-4 flex items-center justify-center relative text-xs">
+        <div
+          style={{
+            backgroundColor: themeTokens.accent,
+            color: themeTokens.accentText,
+          }}
+          className="h-9 px-4 flex items-center justify-center relative text-xs"
+        >
           <p className="truncate">
             Offre privilège : -{modules.promotions.promoDiscountPct || 10}% sur la commande avec le code{' '}
             <span className="font-mono font-semibold tracking-wide">
@@ -349,7 +661,30 @@ export function StorefrontView({
             type="button"
             onClick={() => setPromoDismissed(true)}
             aria-label="Fermer le bandeau promotionnel"
-            className="absolute right-4 p-1 text-[#FAF9F6]/80 hover:text-white transition-colors"
+            className="absolute right-4 p-1 opacity-80 hover:opacity-100 transition-opacity"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {stripeBanner && (
+        <div
+          className={`px-4 py-2.5 text-xs flex items-center justify-center gap-3 border-b ${
+            stripeBanner === 'success'
+              ? 'bg-[#16A34A]/10 text-[#16A34A] border-[#16A34A]/20'
+              : 'bg-[#D97706]/10 text-[#D97706] border-[#D97706]/20'
+          }`}
+        >
+          <span>
+            {stripeBanner === 'success'
+              ? 'Paiement Stripe reçu ! Merci pour votre commande.'
+              : 'Paiement Stripe annulé. Votre panier reste disponible si besoin.'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setStripeBanner(null)}
+            aria-label="Fermer la notification"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -357,57 +692,103 @@ export function StorefrontView({
       )}
 
       {/* 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-sm border-b border-[#E6E4DE]">
-        <div className="max-w-[1280px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
+      <header
+        style={{
+          backgroundColor: themeTokens.canvasBg,
+          borderColor: themeTokens.border,
+        }}
+        className="sticky top-0 z-30 backdrop-blur-sm border-b"
+      >
+        <div
+          style={{ maxWidth: 'var(--cms-container, 1280px)' }}
+          className="mx-auto px-6 h-16 flex items-center justify-between gap-8"
+        >
           <a
-            href="/"
+            href={homePath}
             onClick={(e) => {
               e.preventDefault();
-              onNavigate('/');
+              onNavigate(homePath);
             }}
-            className="font-serif text-2xl font-semibold tracking-tight text-[#18181B] whitespace-nowrap shrink-0"
+            style={{ fontFamily: themeTokens.displayFont, color: themeTokens.textPrimary }}
+            className="text-2xl font-semibold tracking-tight whitespace-nowrap shrink-0"
           >
             {boutique.name}
           </a>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#52525B]">
-            {publishedPages.map((pg) => {
-              const targetPath = buildPagePath(pg.slug, pg.isHomepage);
-              const isCurrent = !isNotFoundPage && activePage?.id === pg.id;
-              return (
-                <a
-                  key={pg.id}
-                  href={targetPath}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigate(targetPath);
-                  }}
-                  className={`hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 ${
-                    isCurrent ? 'text-[#18181B] font-semibold underline' : ''
-                  }`}
-                >
-                  {pg.title}
-                </a>
-              );
-            })}
-            <a
-              href="/admin"
-              onClick={(e) => {
-                e.preventDefault();
-                onOpenOwnerPortal();
-              }}
-              className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          {themeTokens.headerStyle !== 'minimal' && (
+            <nav
+              style={{ color: themeTokens.textMuted }}
+              className="hidden md:flex items-center gap-7 text-sm font-medium"
             >
-              Espace Propriétaire
-            </a>
-          </nav>
+              {headerNavLinks.map((link) => {
+                const isCurrent =
+                  !isNotFoundPage &&
+                  (link.path === buildPagePath(activePage?.slug, activePage?.isHomepage, siteId));
+                return (
+                  <a
+                    key={link.id}
+                    href={link.path}
+                    onClick={(e) => {
+                      if (link.path.startsWith('/')) {
+                        e.preventDefault();
+                        onNavigate(link.path);
+                      }
+                    }}
+                    className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 ${
+                      isCurrent ? 'font-semibold underline' : ''
+                    }`}
+                    style={isCurrent ? { color: themeTokens.textPrimary } : undefined}
+                  >
+                    {link.label}
+                  </a>
+                );
+              })}
+              <a
+                href={adminPath}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenOwnerPortal();
+                }}
+                className="hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+              >
+                Espace Propriétaire
+              </a>
+            </nav>
+          )}
 
           <div className="flex items-center gap-3 shrink-0">
+            {isPersistedStore && accessibleBoutiques.length > 1 && (
+              <select
+                aria-label="Changer de boutique"
+                value={siteId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  onNavigate(buildPagePath(null, true, nextId));
+                }}
+                style={{
+                  borderColor: themeTokens.border,
+                  backgroundColor: themeTokens.surfaceBg,
+                  color: themeTokens.textPrimary,
+                }}
+                className="hidden sm:block px-2.5 py-1.5 text-xs border rounded-lg"
+              >
+                {accessibleBoutiques.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
             {onlineOrderingEnabled ? (
               <button
                 type="button"
                 onClick={() => setIsCartOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                style={{
+                  backgroundColor: themeTokens.accent,
+                  color: themeTokens.accentText,
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ShoppingBag className="w-4 h-4" />
                 <span className="tabular-nums">Panier ({cartCount})</span>
@@ -416,7 +797,11 @@ export function StorefrontView({
               <button
                 type="button"
                 onClick={onOpenOwnerPortal}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                style={{
+                  backgroundColor: themeTokens.accent,
+                  color: themeTokens.accentText,
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Store className="w-4 h-4" />
                 <span>Gérer la boutique</span>
@@ -424,27 +809,27 @@ export function StorefrontView({
             )}
           </div>
         </div>
-        {publishedPages.length > 1 && (
-          <div className="md:hidden border-t border-[#E6E4DE] px-6 py-2 flex items-center gap-4 overflow-x-auto text-xs font-medium text-[#52525B]">
-            {publishedPages.map((pg) => {
-              const targetPath = buildPagePath(pg.slug, pg.isHomepage);
-              const isCurrent = !isNotFoundPage && activePage?.id === pg.id;
-              return (
-                <a
-                  key={pg.id}
-                  href={targetPath}
-                  onClick={(e) => {
+
+        {headerNavLinks.length > 1 && (
+          <div
+            style={{ borderColor: themeTokens.border, color: themeTokens.textMuted }}
+            className="md:hidden border-t px-6 py-2 flex items-center gap-4 overflow-x-auto text-xs font-medium"
+          >
+            {headerNavLinks.map((link) => (
+              <a
+                key={link.id}
+                href={link.path}
+                onClick={(e) => {
+                  if (link.path.startsWith('/')) {
                     e.preventDefault();
-                    onNavigate(targetPath);
-                  }}
-                  className={`whitespace-nowrap shrink-0 ${
-                    isCurrent ? 'text-[#18181B] font-semibold underline underline-offset-4' : ''
-                  }`}
-                >
-                  {pg.title}
-                </a>
-              );
-            })}
+                    onNavigate(link.path);
+                  }
+                }}
+                className="whitespace-nowrap shrink-0"
+              >
+                {link.label}
+              </a>
+            ))}
           </div>
         )}
       </header>
@@ -452,28 +837,45 @@ export function StorefrontView({
       <main id="top" className="flex-1">
         {isNotFoundPage ? (
           <section className="max-w-[720px] mx-auto px-6 py-20">
-            <div className="bg-white border border-[#E6E4DE] rounded-xl p-10 text-center space-y-5">
-              <p className="text-xs font-mono uppercase tracking-wider text-[#71717A]">
+            <div
+              style={{
+                backgroundColor: themeTokens.surfaceBg,
+                borderColor: themeTokens.border,
+                borderRadius: 'var(--cms-radius, 0.75rem)',
+              }}
+              className="border p-10 text-center space-y-5"
+            >
+              <p
+                className="text-xs font-mono uppercase tracking-wider"
+                style={{ color: themeTokens.textMuted }}
+              >
                 404 · /{routeSlug}
               </p>
-              <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#18181B]">
+              <h1
+                style={{ fontFamily: themeTokens.displayFont }}
+                className="text-3xl sm:text-4xl font-semibold"
+              >
                 {pageResolution.requestedUnpublished
                   ? 'Cette page est en cours de préparation'
                   : 'Page introuvable'}
               </h1>
-              <p className="text-sm text-[#52525B] leading-relaxed">
+              <p className="text-sm leading-relaxed" style={{ color: themeTokens.textMuted }}>
                 {pageResolution.requestedUnpublished
                   ? 'Cette page est actuellement en brouillon et n’est pas encore publiée au public.'
                   : 'L’adresse demandée ne correspond à aucune page publiée sur ce site.'}
               </p>
               <div className="pt-2">
                 <a
-                  href="/"
+                  href={homePath}
                   onClick={(e) => {
                     e.preventDefault();
-                    onNavigate('/');
+                    onNavigate(homePath);
                   }}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] transition-colors"
+                  style={{
+                    backgroundColor: themeTokens.accent,
+                    color: themeTokens.accentText,
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity"
                 >
                   Retourner à l’accueil
                   <ArrowRight className="w-4 h-4" />
@@ -484,9 +886,15 @@ export function StorefrontView({
         ) : activePage?.blocks && activePage.blocks.length > 0 ? (
           <div className="space-y-6">
             {!isPersistedStore && onSelectPreviewShopType && (
-              <div className="max-w-[1280px] mx-auto px-6 pt-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E6E4DE]">
-                  <span className="text-xs text-[#71717A]">
+              <div
+                style={{ maxWidth: 'var(--cms-container, 1280px)' }}
+                className="mx-auto px-6 pt-6"
+              >
+                <div
+                  style={{ borderColor: themeTokens.border }}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b"
+                >
+                  <span className="text-xs" style={{ color: themeTokens.textMuted }}>
                     Explorer les modèles de boutique par métier :
                   </span>
                   <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto">
@@ -517,365 +925,170 @@ export function StorefrontView({
             )}
             <PageRenderer
               blocks={activePage.blocks}
-              boutique={boutique}
+              boutique={{ ...boutique, id: siteId }}
               products={activeProducts}
               reviews={reviews}
               pageSlug={activePage.slug}
               onlineOrderingEnabled={onlineOrderingEnabled}
               stockBadgesEnabled={stockBadgesEnabled}
               onNavigatePath={onNavigate}
-              onAddToCart={handleAddToCart}
+              onAddToCart={(prod) => handleAddToCart(prod)}
               onSelectProduct={setSelectedProduct}
             />
           </div>
         ) : (
-          <>
-            {!isPersistedStore && onSelectPreviewShopType && (
-              <div className="max-w-[1280px] mx-auto px-6 pt-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E6E4DE]">
-                  <span className="text-xs text-[#71717A]">
-                    Explorer les modèles de boutique par métier :
-                  </span>
-                  <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto">
-                    {SHOP_TYPE_LIST.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          onSelectPreviewShopType(item.id);
-                          setSelectedCategory('Tous');
-                          setSearchQuery('');
-                          setCart([]);
-                          setAppliedPromo(null);
-                          setConfirmedOrder(null);
-                        }}
-                        className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          shopType === item.id
-                            ? 'bg-white text-[#18181B] shadow-sm'
-                            : 'text-[#52525B] hover:text-[#18181B]'
-                        }`}
-                      >
-                        {item.shortLabel}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-          <section className="max-w-[1280px] mx-auto px-6 py-10 lg:py-14 space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-            <div className="lg:col-span-5 flex flex-col justify-between bg-white border border-[#E6E4DE] rounded-xl p-8 lg:p-10">
-              <div className="space-y-5">
-                <p className="text-xs font-medium text-[#71717A]">
-                  {boutique.city} · {preset.label}
-                </p>
-                <h1 className="font-serif text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[#18181B] text-balance">
-                  {preset.heroHeadline}
+          <section
+            style={{ maxWidth: 'var(--cms-container, 1280px)' }}
+            className="mx-auto px-6 py-10 space-y-6"
+          >
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-[#E6E4DE]">
+              <div>
+                <h1
+                  style={{ fontFamily: themeTokens.displayFont }}
+                  className="text-3xl font-semibold"
+                >
+                  {boutique.name}
                 </h1>
-                <p className="text-[15px] leading-relaxed text-[#52525B] max-w-[46ch]">
+                <p className="text-sm mt-1" style={{ color: themeTokens.textMuted }}>
                   {boutique.tagline}
                 </p>
               </div>
-
-              <div className="pt-8 mt-8 border-t border-[#E6E4DE] flex flex-wrap items-center justify-between gap-4">
-                <a
-                  href="#collection"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] transition-colors whitespace-nowrap"
-                >
-                  Explorer la collection
-                  <ArrowRight className="w-4 h-4" />
-                </a>
-                <button
-                  type="button"
-                  onClick={onOpenOwnerPortal}
-                  className="text-xs font-medium text-[#52525B] hover:text-[#18181B] underline underline-offset-4 whitespace-nowrap cursor-pointer"
-                >
-                  Accès propriétaire & modules
-                </button>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Rechercher un article, SKU..."
+                    className="pl-9 pr-4 py-2 text-sm bg-white text-[#18181B] border border-[#E6E4DE] rounded-lg w-full sm:w-64"
+                  />
+                </div>
+                <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto">
+                  {categories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat)}
+                      className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
+                        selectedCategory === cat
+                          ? 'bg-white text-[#18181B] shadow-sm'
+                          : 'text-[#52525B]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
-            <div className="lg:col-span-7 min-h-[320px] lg:min-h-[440px] rounded-xl overflow-hidden border border-[#E6E4DE] bg-[#F1F0EC]">
-              <ProductImage
-                src={preset.heroImageUrl}
-                alt={`Vitrine de ${boutique.name}`}
-                className="w-full h-full object-cover"
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* Featured Collection Grid */}
-        <section id="collection" className="max-w-[1280px] mx-auto px-6 py-10">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-[#E6E4DE]">
-            <div>
-              <p className="text-xs text-[#71717A] mb-1">
-                Catalogue · {filteredProducts.length} référence
-                {filteredProducts.length > 1 ? 's' : ''}
-              </p>
-              <h2 className="font-serif text-3xl font-semibold text-[#18181B]">
-                Collection choisie
-              </h2>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-              <div className="relative">
-                <Search className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Rechercher un article, SKU..."
-                  className="pl-9 pr-4 py-2 text-sm bg-white border border-[#E6E4DE] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B4332]/20 focus:border-[#1B4332] w-full sm:w-64"
-                />
-              </div>
-
-              <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg overflow-x-auto">
-                {categories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setSelectedCategory(cat)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      selectedCategory === cat
-                        ? 'bg-white text-[#18181B] shadow-sm'
-                        : 'text-[#52525B] hover:text-[#18181B]'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {filteredProducts.length === 0 ? (
-            <div className="py-16 text-center bg-white border border-[#E6E4DE] rounded-xl mt-8 p-8">
-              <p className="text-base font-medium text-[#18181B]">
-                Aucun article ne correspond à votre recherche.
-              </p>
-              <p className="text-sm text-[#71717A] mt-1">
-                Réinitialisez les filtres pour consulter l’ensemble de la vitrine.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCategory('Tous');
-                  setSearchQuery('');
+            {filteredProducts.length === 0 ? (
+              <div
+                style={{
+                  backgroundColor: themeTokens.surfaceBg,
+                  borderColor: themeTokens.border,
                 }}
-                className="mt-4 px-4 py-2 text-xs font-medium bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] transition-colors"
+                className="py-12 text-center border rounded-xl p-8"
               >
-                Tout afficher
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 mt-8">
-              {filteredProducts.map((product) => (
-                <article
-                  key={product.id}
-                  className="group bg-white border border-[#E6E4DE] rounded-xl overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProduct(product)}
-                    className="aspect-[4/3] w-full bg-[#F1F0EC] overflow-hidden text-left cursor-pointer"
+                <p className="text-sm font-medium">
+                  Aucun article disponible dans le catalogue pour le moment.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                {filteredProducts.map((product) => (
+                  <article
+                    key={product.id}
+                    style={{
+                      backgroundColor: themeTokens.surfaceBg,
+                      borderColor: themeTokens.border,
+                      borderRadius: 'var(--cms-radius, 0.75rem)',
+                    }}
+                    className="border overflow-hidden flex flex-col"
                   >
-                    <ProductImage
-                      src={product.imageUrl}
-                      alt={product.name}
-                      category={product.category}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-                    />
-                  </button>
-
-                  <div className="p-6 flex-1 flex flex-col justify-between gap-4">
-                    <div>
-                      <div className="flex items-center justify-between gap-2 text-xs text-[#71717A]">
-                        <span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProduct(product)}
+                      className="aspect-[4/3] w-full bg-[#F1F0EC] overflow-hidden text-left cursor-pointer"
+                    >
+                      <ProductImage
+                        src={product.imageUrl}
+                        alt={product.name}
+                        category={product.category}
+                      />
+                    </button>
+                    <div className="p-6 flex-1 flex flex-col justify-between gap-4">
+                      <div>
+                        <p className="text-xs" style={{ color: themeTokens.textMuted }}>
                           {product.category} · <span className="font-mono">{product.sku}</span>
-                        </span>
-                        {product.featured && (
-                          <span className="text-[#9A6B2F] font-medium">Pièce signature</span>
-                        )}
+                        </p>
+                        <h3 className="mt-2 text-base font-semibold">{product.name}</h3>
+                        <p className="mt-1.5 text-sm line-clamp-2" style={{ color: themeTokens.textMuted }}>
+                          {product.description}
+                        </p>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setSelectedProduct(product)}
-                        className="mt-2 text-left block w-full cursor-pointer"
-                      >
-                        <h3 className="text-base font-semibold text-[#18181B] group-hover:text-[#1B4332] transition-colors">
-                          {product.name}
-                        </h3>
-                      </button>
-
-                      <p className="mt-1.5 text-sm text-[#52525B] line-clamp-2 leading-relaxed">
-                        {product.description}
-                      </p>
-                    </div>
-
-                    <div className="pt-4 border-t border-[#E6E4DE] space-y-3">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="font-mono text-[15px] font-semibold text-[#18181B] tabular-nums">
+                      <div className="pt-4 border-t flex items-center justify-between" style={{ borderColor: themeTokens.border }}>
+                        <span className="font-mono text-sm font-semibold tabular-nums">
                           {formatCurrency(product.price)}
                         </span>
                         {renderStockLine(product)}
                       </div>
-
-                      {onlineOrderingEnabled ? (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={!isProductOrderable(product)}
-                            onClick={() => handleAddToCart(product)}
-                            className="flex-1 px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] disabled:bg-[#E4E4E7] disabled:text-[#71717A] disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer"
-                          >
-                            {isProductOrderable(product) ? 'Ajouter au panier' : 'Indisponible'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedProduct(product)}
-                            className="px-3 py-2 text-xs font-medium text-[#18181B] border border-[#E6E4DE] rounded-lg hover:bg-[#F1F0EC] transition-colors whitespace-nowrap cursor-pointer"
-                          >
-                            Détails
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedProduct(product)}
-                          className="w-full px-4 py-2 text-xs font-medium text-[#18181B] border border-[#E6E4DE] rounded-lg hover:bg-[#F1F0EC] transition-colors whitespace-nowrap cursor-pointer"
-                        >
-                          Consulter la fiche vitrine
-                        </button>
-                      )}
                     </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Atelier & Modular Services Overview */}
-        <section id="atelier" className="max-w-[1280px] mx-auto px-6 py-14">
-          <div
-            id="modules-actifs"
-            className="bg-white border border-[#E6E4DE] rounded-xl p-8 lg:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
-          >
-            <div className="lg:col-span-5 space-y-3">
-              <p className="text-xs text-[#71717A]">Architecture modulaire</p>
-              <h2 className="font-serif text-3xl font-semibold text-[#18181B]">
-                Services activés sur cette vitrine
-              </h2>
-              <p className="text-sm text-[#52525B] leading-relaxed">
-                Chaque fonctionnalité de la boutique est pilotée indépendamment depuis
-                l’Espace Propriétaire : passez d’une vitrine pure à une boutique e-commerce
-                complète en un clic.
-              </p>
-              <button
-                type="button"
-                onClick={onOpenOwnerPortal}
-                className="mt-2 inline-flex items-center gap-2 text-sm font-medium text-[#1B4332] hover:underline underline-offset-4 cursor-pointer"
-              >
-                Configurer les modules
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-6">
-              {[
-                {
-                  title: 'Commande en ligne',
-                  active: onlineOrderingEnabled,
-                  desc: onlineOrderingEnabled
-                    ? 'Panier et tunnel de paiement actifs sur la vitrine.'
-                    : 'Vitrine en mode présentation uniquement.',
-                },
-                {
-                  title: 'Click & Collect',
-                  active: clickCollectEnabled && onlineOrderingEnabled,
-                  desc:
-                    clickCollectEnabled && onlineOrderingEnabled
-                      ? `Retrait gratuit sous ${modules.click_collect?.pickupDelayHours ?? 2}h à l’atelier.`
-                      : 'Retrait en boutique désactivé.',
-                },
-                {
-                  title: 'Disponibilité temps réel',
-                  active: stockBadgesEnabled,
-                  desc: stockBadgesEnabled
-                    ? 'Quantités en stock visibles sur chaque article.'
-                    : 'Niveaux de stock masqués aux visiteurs.',
-                },
-                {
-                  title: 'Avis clients vérifiés',
-                  active: reviewsEnabled,
-                  desc: reviewsEnabled
-                    ? 'Notes et commentaires publiés sur les fiches produits.'
-                    : 'Section d’avis désactivée.',
-                },
-              ].map((svc) => (
-                <div
-                  key={svc.title}
-                  className="pb-4 border-b border-[#E6E4DE] flex flex-col gap-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-[#18181B]">
-                      {svc.title}
-                    </span>
-                    <span
-                      className={`text-xs font-medium ${
-                        svc.active ? 'text-[#16A34A]' : 'text-[#71717A]'
-                      }`}
-                    >
-                      {svc.active ? 'Actif' : 'Inactif'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#52525B] leading-relaxed">{svc.desc}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-        </>
-      )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </main>
 
       {/* Clean Minimal Footer */}
-      <footer className="border-t border-[#E6E4DE] bg-white">
-        <div className="max-w-[1280px] mx-auto px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#71717A]">
+      <footer
+        style={{
+          backgroundColor: themeTokens.surfaceBg,
+          borderColor: themeTokens.border,
+          color: themeTokens.textMuted,
+        }}
+        className="border-t"
+      >
+        <div
+          style={{ maxWidth: 'var(--cms-container, 1280px)' }}
+          className="mx-auto px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs"
+        >
           <div className="flex items-center gap-3">
-            <span className="font-serif text-base font-semibold text-[#18181B]">
+            <span
+              style={{ fontFamily: themeTokens.displayFont, color: themeTokens.textPrimary }}
+              className="text-base font-semibold"
+            >
               {boutique.name}
             </span>
             <span>·</span>
             <span>{boutique.city}</span>
           </div>
           <div className="flex flex-wrap items-center gap-6">
-            {publishedPages.map((pg) => {
-              const targetPath = buildPagePath(pg.slug, pg.isHomepage);
-              return (
-                <a
-                  key={pg.id}
-                  href={targetPath}
-                  onClick={(e) => {
+            {footerNavLinks.map((link) => (
+              <a
+                key={link.id}
+                href={link.path}
+                onClick={(e) => {
+                  if (link.path.startsWith('/')) {
                     e.preventDefault();
-                    onNavigate(targetPath);
-                  }}
-                  className="hover:text-[#18181B]"
-                >
-                  {pg.title}
-                </a>
-              );
-            })}
+                    onNavigate(link.path);
+                  }
+                }}
+                className="hover:underline"
+              >
+                {link.label}
+              </a>
+            ))}
             <a
-              href="/admin"
+              href={adminPath}
               onClick={(e) => {
                 e.preventDefault();
                 onOpenOwnerPortal();
               }}
-              className="hover:text-[#18181B]"
+              className="hover:underline"
             >
               Espace Propriétaire
             </a>
@@ -883,18 +1096,22 @@ export function StorefrontView({
         </div>
       </footer>
 
-      {/* Product Detail Modal (PDP) */}
+      {/* Product Detail Modal (PDP with Variants & Reviews) */}
       {selectedProduct && (
         <div
           className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white border border-[#E6E4DE] rounded-xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+          <div className="bg-white text-[#18181B] border border-[#E6E4DE] rounded-xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#E6E4DE]">
               <span className="text-xs text-[#71717A]">
                 {selectedProduct.category} ·{' '}
-                <span className="font-mono">{selectedProduct.sku}</span>
+                <span className="font-mono">
+                  {activeVariant
+                    ? `${selectedProduct.sku}-${activeVariant.skuSuffix}`
+                    : selectedProduct.sku}
+                </span>
               </span>
               <button
                 type="button"
@@ -920,32 +1137,82 @@ export function StorefrontView({
 
               <div className="flex flex-col justify-between gap-6">
                 <div className="space-y-4">
-                  <h2 className="font-serif text-3xl font-semibold text-[#18181B]">
+                  <h2
+                    style={{ fontFamily: themeTokens.displayFont }}
+                    className="text-3xl font-semibold text-[#18181B]"
+                  >
                     {selectedProduct.name}
                   </h2>
                   <div className="flex items-baseline justify-between">
                     <span className="font-mono text-2xl font-semibold text-[#18181B] tabular-nums">
-                      {formatCurrency(selectedProduct.price)}
+                      {formatCurrency(
+                        Math.max(
+                          0,
+                          selectedProduct.price + (activeVariant?.priceDelta || 0),
+                        ),
+                      )}
                     </span>
                     {renderStockLine(selectedProduct)}
                   </div>
                   <p className="text-sm text-[#52525B] leading-relaxed">
                     {selectedProduct.description}
                   </p>
+
+                  {/* Product Variants Picker */}
+                  {selectedProduct.variants && selectedProduct.variants.length > 0 && (
+                    <div className="space-y-2 pt-2">
+                      <p className="text-xs font-medium text-[#52525B]">
+                        Choisir une option / déclinaison
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {selectedProduct.variants.map((variant) => {
+                          const isSelected = activeVariant?.id === variant.id;
+                          const isOut = variant.stock <= 0;
+                          return (
+                            <button
+                              key={variant.id}
+                              type="button"
+                              disabled={isOut}
+                              onClick={() => setSelectedVariantId(variant.id)}
+                              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                                isSelected
+                                  ? 'border-[#1B4332] bg-[#1B4332] text-white'
+                                  : 'border-[#E6E4DE] bg-[#FAF9F6] text-[#18181B] hover:border-[#1B4332]'
+                              }`}
+                            >
+                              {variant.label}
+                              {variant.priceDelta !== 0 && (
+                                <span className="ml-1 font-mono opacity-80">
+                                  ({variant.priceDelta > 0 ? '+' : ''}
+                                  {formatCurrency(variant.priceDelta)})
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="pt-4 border-t border-[#E6E4DE] space-y-3">
                   {onlineOrderingEnabled ? (
                     <button
                       type="button"
-                      disabled={!isProductOrderable(selectedProduct)}
+                      disabled={
+                        getMaxOrderableQty(selectedProduct, activeVariant?.id) <= 0
+                      }
                       onClick={() => {
-                        handleAddToCart(selectedProduct);
+                        handleAddToCart(selectedProduct, activeVariant?.id);
                         setSelectedProduct(null);
                       }}
-                      className="w-full py-3 px-4 text-sm font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] disabled:bg-[#E4E4E7] disabled:text-[#71717A] transition-colors cursor-pointer"
+                      style={{
+                        backgroundColor: themeTokens.accent,
+                        color: themeTokens.accentText,
+                      }}
+                      className="w-full py-3 px-4 text-sm font-semibold rounded-lg hover:opacity-90 disabled:bg-[#E4E4E7] disabled:text-[#71717A] transition-opacity cursor-pointer"
                     >
-                      {isProductOrderable(selectedProduct)
+                      {getMaxOrderableQty(selectedProduct, activeVariant?.id) > 0
                         ? 'Ajouter au panier'
                         : 'Actuellement en rupture'}
                     </button>
@@ -961,7 +1228,6 @@ export function StorefrontView({
               </div>
             </div>
 
-            {/* Verified Reviews Section (when Reviews module enabled) */}
             {reviewsEnabled && (
               <div className="px-6 lg:px-8 pb-8 pt-6 border-t border-[#E6E4DE] space-y-6">
                 <div className="flex items-center justify-between">
@@ -995,11 +1261,6 @@ export function StorefrontView({
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-medium text-[#18181B] flex items-center gap-2">
                               {rev.authorName}
-                              {rev.isDemo && (
-                                <span className="text-[10px] font-normal px-1.5 py-0.5 rounded bg-[#F1F0EC] text-[#71717A]">
-                                  Démo
-                                </span>
-                              )}
                               {rev.verifiedPurchase && (
                                 <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#1B4332]/10 text-[#1B4332]">
                                   Achat vérifié
@@ -1051,7 +1312,7 @@ export function StorefrontView({
                       rows={2}
                       value={reviewComment}
                       onChange={(e) => setReviewComment(e.target.value)}
-                      placeholder="Votre ressenti sur la matière, les finitions..."
+                      placeholder="Votre ressenti..."
                       maxLength={500}
                       className="w-full px-3 py-2 text-xs bg-white border border-[#E6E4DE] rounded-lg resize-none"
                     />
@@ -1076,7 +1337,7 @@ export function StorefrontView({
       {/* Slide-Over Cart & Checkout Drawer */}
       {isCartOpen && onlineOrderingEnabled && (
         <div className="fixed inset-0 z-50 bg-black/45 flex justify-end">
-          <div className="w-full max-w-md bg-white h-full border-l border-[#E6E4DE] flex flex-col">
+          <div className="w-full max-w-md bg-white text-[#18181B] h-full border-l border-[#E6E4DE] flex flex-col">
             <div className="px-6 py-4 border-b border-[#E6E4DE] flex items-center justify-between">
               <h2 className="text-base font-semibold text-[#18181B]">
                 Panier & Commande en ligne
@@ -1097,14 +1358,11 @@ export function StorefrontView({
                   <div className="flex items-center gap-2 text-[#16A34A]">
                     <Check className="w-5 h-5" />
                     <span className="text-sm font-semibold">
-                      Commande {confirmedOrder.orderNumber} confirmée
+                      Commande {confirmedOrder.orderNumber} enregistrée
                     </span>
                   </div>
                   <p className="text-xs text-[#52525B] leading-relaxed">
-                    Merci {confirmedOrder.customerName}. Votre commande est enregistrée en
-                    préparation.
-                    {!isPersistedStore &&
-                      ' (Mode aperçu local : connectez votre compte Google dans l’Espace Propriétaire pour synchroniser en base.)'}
+                    Merci {confirmedOrder.customerName}. Votre commande est enregistrée en attente de validation par la boutique.
                   </p>
                   <div className="pt-3 border-t border-[#E6E4DE] space-y-1.5 text-xs">
                     <div className="flex justify-between">
@@ -1113,16 +1371,8 @@ export function StorefrontView({
                         {confirmedOrder.itemsSummary}
                       </span>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-[#71717A]">Mode</span>
-                      <span className="text-[#18181B]">
-                        {confirmedOrder.deliveryMode === 'click_collect'
-                          ? 'Click & Collect'
-                          : 'Livraison'}
-                      </span>
-                    </div>
                     <div className="flex justify-between font-semibold pt-2 border-t border-[#E6E4DE]">
-                      <span>Total réglé</span>
+                      <span>Total vérifié</span>
                       <span className="font-mono tabular-nums">
                         {formatCurrency(confirmedOrder.total)}
                       </span>
@@ -1151,57 +1401,74 @@ export function StorefrontView({
                 </div>
               ) : (
                 <>
-                  {/* Line items */}
                   <div className="space-y-4">
-                    {cart.map((item) => (
-                      <div
-                        key={item.product.id}
-                        className="flex items-center gap-4 pb-4 border-b border-[#E6E4DE]"
-                      >
-                        <div className="w-16 h-16 bg-[#F1F0EC] rounded-lg overflow-hidden shrink-0 border border-[#E6E4DE]">
-                          <ProductImage
-                            src={item.product.imageUrl}
-                            alt={item.product.name}
-                          />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-[#18181B] truncate">
-                            {item.product.name}
-                          </p>
-                          <p className="text-xs font-mono text-[#71717A] tabular-nums">
-                            {formatCurrency(item.product.price)}
-                          </p>
-                          <div className="mt-2 inline-flex items-center border border-[#E6E4DE] rounded-md">
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateQty(item.product.id, -1)}
-                              className="p-1.5 text-[#52525B] hover:text-[#18181B]"
-                              aria-label="Diminuer la quantité"
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <span className="px-2.5 text-xs font-mono tabular-nums">
-                              {item.quantity}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={item.quantity >= Math.max(1, getMaxOrderableQty(item.product))}
-                              onClick={() => handleUpdateQty(item.product.id, 1)}
-                              className="p-1.5 text-[#52525B] hover:text-[#18181B] disabled:opacity-40"
-                              aria-label="Augmenter la quantité"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
+                    {cart.map((item) => {
+                      const lineUnitPrice = item.unitPrice ?? item.product.price;
+                      const key = cartLineKey(item.product.id, item.variantId);
+                      return (
+                        <div
+                          key={key}
+                          className="flex items-center gap-4 pb-4 border-b border-[#E6E4DE]"
+                        >
+                          <div className="w-16 h-16 bg-[#F1F0EC] rounded-lg overflow-hidden shrink-0 border border-[#E6E4DE]">
+                            <ProductImage
+                              src={item.product.imageUrl}
+                              alt={item.product.name}
+                            />
                           </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-[#18181B] truncate">
+                              {item.product.name}
+                            </p>
+                            {item.variantLabel && (
+                              <p className="text-[11px] text-[#71717A]">
+                                Option : {item.variantLabel}
+                              </p>
+                            )}
+                            <p className="text-xs font-mono text-[#71717A] tabular-nums">
+                              {formatCurrency(lineUnitPrice)}
+                            </p>
+                            <div className="mt-2 inline-flex items-center border border-[#E6E4DE] rounded-md">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateQty(item.product.id, item.variantId, -1)
+                                }
+                                className="p-1.5 text-[#52525B] hover:text-[#18181B]"
+                                aria-label="Diminuer la quantité"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <span className="px-2.5 text-xs font-mono tabular-nums">
+                                {item.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={
+                                  item.quantity >=
+                                  Math.max(
+                                    1,
+                                    getMaxOrderableQty(item.product, item.variantId),
+                                  )
+                                }
+                                onClick={() =>
+                                  handleUpdateQty(item.product.id, item.variantId, 1)
+                                }
+                                className="p-1.5 text-[#52525B] hover:text-[#18181B] disabled:opacity-40"
+                                aria-label="Augmenter la quantité"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                          <span className="text-sm font-mono font-semibold tabular-nums">
+                            {formatCurrency(lineUnitPrice * item.quantity)}
+                          </span>
                         </div>
-                        <span className="text-sm font-mono font-semibold tabular-nums">
-                          {formatCurrency(item.product.price * item.quantity)}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
-                  {/* Promo Code (if Promotions module enabled) */}
                   {promotionsEnabled && (
                     <div className="space-y-2">
                       <label className="text-xs font-medium text-[#52525B] flex items-center gap-1.5">
@@ -1230,8 +1497,11 @@ export function StorefrontView({
                     </div>
                   )}
 
-                  {/* Checkout form */}
-                  <form id="checkout-form" onSubmit={handleCheckoutSubmit} className="space-y-4">
+                  <form
+                    id="checkout-form"
+                    onSubmit={(e) => void handleCheckoutSubmit(e, 'manual')}
+                    className="space-y-4"
+                  >
                     {clickCollectEnabled && (
                       <div className="space-y-2">
                         <span className="text-xs font-medium text-[#52525B] block">
@@ -1314,7 +1584,7 @@ export function StorefrontView({
             </div>
 
             {cart.length > 0 && !confirmedOrder && (
-              <div className="p-6 border-t border-[#E6E4DE] bg-[#FAF9F6] space-y-3">
+              <div className="p-6 border-t border-[#E6E4DE] bg-[#FAF9F6] space-y-2.5">
                 <div className="space-y-1 text-xs">
                   <div className="flex justify-between text-[#52525B]">
                     <span>Sous-total</span>
@@ -1341,12 +1611,27 @@ export function StorefrontView({
                   type="submit"
                   form="checkout-form"
                   disabled={isSubmittingOrder}
-                  className="w-full py-3 px-4 text-sm font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] disabled:opacity-50 transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: themeTokens.accent,
+                    color: themeTokens.accentText,
+                  }}
+                  className="w-full py-3 px-4 text-sm font-semibold rounded-lg hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
                 >
                   {isSubmittingOrder
-                    ? 'Validation en cours...'
-                    : `Confirmer la commande (${formatCurrency(finalTotal)})`}
+                    ? 'Vérification & enregistrement...'
+                    : `Commander (${formatCurrency(finalTotal)})`}
                 </button>
+                {isPersistedStore && (
+                  <button
+                    type="button"
+                    disabled={isSubmittingOrder}
+                    onClick={(e) => void handleCheckoutSubmit(e, 'stripe')}
+                    className="w-full py-2.5 px-4 text-xs font-medium bg-white border border-[#E6E4DE] text-[#18181B] rounded-lg hover:bg-[#F1F0EC] inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    Payer par carte (Stripe)
+                  </button>
+                )}
               </div>
             )}
           </div>

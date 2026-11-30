@@ -33,12 +33,6 @@ service cloud.firestore {
         && request.auth.token.email.lower() == 'ghalleb.mohamed2@gmail.com';
     }
 
-    function isStoreOwner() {
-      return isVerified()
-        && exists(/databases/$(database)/documents/boutiques/main)
-        && get(/databases/$(database)/documents/boutiques/main).data.ownerUid == request.auth.uid;
-    }
-
     function isSiteOwner(siteId) {
       return isVerified()
         && isValidId(siteId)
@@ -46,8 +40,33 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/boutiques/$(siteId)).data.ownerUid == request.auth.uid;
     }
 
+    function isSiteMemberRole(siteId, allowedRoles) {
+      return isVerified()
+        && isValidId(siteId)
+        && (
+          isEmailAdmin()
+          || isSiteOwner(siteId)
+          || (
+            exists(/databases/$(database)/documents/boutique_members/$(siteId + '_' + request.auth.uid))
+            && get(/databases/$(database)/documents/boutique_members/$(siteId + '_' + request.auth.uid)).data.role in allowedRoles
+          )
+        );
+    }
+
+    function isStoreOwner() {
+      return isSiteOwner('main');
+    }
+
     function isOwnerOrAdmin() {
       return isEmailAdmin() || isStoreOwner();
+    }
+
+    function resolvedExistingSiteId() {
+      return ('siteId' in existing()) ? existing().siteId : 'main';
+    }
+
+    function resolvedIncomingSiteId() {
+      return ('siteId' in incoming()) ? incoming().siteId : 'main';
     }
 
     function isSafeUrl(u) {
@@ -88,13 +107,37 @@ service cloud.firestore {
 
     function isValidBoutique(data) {
       return data.keys().hasAll(['name', 'tagline', 'city', 'ownerUid', 'currency', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'tagline', 'city', 'ownerUid', 'currency', 'shopType', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'tagline', 'city', 'ownerUid', 'currency', 'shopType',
+          'themeId', 'themeTokens', 'headerMenu', 'footerMenu',
+          'seoTitle', 'seoDescription', 'ogImageUrl', 'updatedAt'
+        ])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
         && data.tagline is string && data.tagline.size() >= 2 && data.tagline.size() <= 160
         && data.city is string && data.city.size() >= 2 && data.city.size() <= 60
         && isValidId(data.ownerUid)
         && data.currency == 'EUR'
         && (!('shopType' in data) || data.shopType in ['boucherie', 'boulangerie', 'deco', 'fleuriste', 'epicerie'])
+        && (!('themeId' in data) || (data.themeId is string && data.themeId.size() <= 128))
+        && (!('themeTokens' in data) || data.themeTokens is map)
+        && (!('headerMenu' in data) || (data.headerMenu is list && data.headerMenu.size() <= 20))
+        && (!('footerMenu' in data) || (data.footerMenu is list && data.footerMenu.size() <= 20))
+        && (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 160))
+        && (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 320))
+        && (!('ogImageUrl' in data) || isSafeUrl(data.ogImageUrl))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoutiqueMember(data) {
+      return data.keys().hasAll(['siteId', 'email', 'role', 'invitedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['siteId', 'uid', 'email', 'role', 'displayName', 'invitedByUid', 'claimSourceId', 'updatedAt'])
+        && isValidId(data.siteId)
+        && (!('uid' in data) || data.uid == '' || isValidId(data.uid))
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 120
+        && data.role in ['owner', 'manager', 'editor']
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
+        && isValidId(data.invitedByUid)
+        && (!('claimSourceId' in data) || isValidId(data.claimSourceId))
         && data.updatedAt is timestamp;
     }
 
@@ -105,10 +148,11 @@ service cloud.firestore {
         'imageUrl', 'active', 'featured', 'salesCount', 'createdAt', 'updatedAt'
       ])
         && data.keys().hasOnly([
-          'ownerUid', 'name', 'sku', 'category', 'description',
+          'siteId', 'ownerUid', 'name', 'sku', 'category', 'description',
           'price', 'costPrice', 'stock', 'lowStockThreshold',
-          'imageUrl', 'active', 'featured', 'salesCount', 'isDemo', 'createdAt', 'updatedAt'
+          'imageUrl', 'active', 'featured', 'salesCount', 'variants', 'isDemo', 'createdAt', 'updatedAt'
         ])
+        && (!('siteId' in data) || isValidId(data.siteId))
         && isValidId(data.ownerUid)
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
         && data.sku is string && data.sku.size() >= 2 && data.sku.size() <= 40 && data.sku.matches('^[a-zA-Z0-9_\\-]+$')
@@ -122,6 +166,7 @@ service cloud.firestore {
         && data.active is bool
         && data.featured is bool
         && data.salesCount is int && data.salesCount >= 0 && data.salesCount <= 10000000
+        && (!('variants' in data) || (data.variants is list && data.variants.size() <= 20))
         && (!('isDemo' in data) || data.isDemo is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -134,10 +179,11 @@ service cloud.firestore {
         'imageUrl', 'active', 'featured', 'updatedAt'
       ])
         && data.keys().hasOnly([
-          'ownerUid', 'name', 'sku', 'category', 'description',
+          'siteId', 'ownerUid', 'name', 'sku', 'category', 'description',
           'price', 'availability', 'publicStock',
-          'imageUrl', 'active', 'featured', 'isDemo', 'updatedAt'
+          'imageUrl', 'active', 'featured', 'variants', 'isDemo', 'updatedAt'
         ])
+        && (!('siteId' in data) || isValidId(data.siteId))
         && isValidId(data.ownerUid)
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
         && data.sku is string && data.sku.size() >= 2 && data.sku.size() <= 40 && data.sku.matches('^[a-zA-Z0-9_\\-]+$')
@@ -149,6 +195,7 @@ service cloud.firestore {
         && isSafeUrl(data.imageUrl)
         && data.active is bool
         && data.featured is bool
+        && (!('variants' in data) || (data.variants is list && data.variants.size() <= 20))
         && (!('isDemo' in data) || data.isDemo is bool)
         && data.updatedAt is timestamp;
     }
@@ -156,9 +203,10 @@ service cloud.firestore {
     function isValidModule(data) {
       return data.keys().hasAll(['key', 'ownerUid', 'name', 'category', 'description', 'enabled', 'updatedAt'])
         && data.keys().hasOnly([
-          'key', 'ownerUid', 'name', 'category', 'description', 'enabled',
-          'promoCode', 'promoDiscountPct', 'pickupDelayHours', 'defaultLowStockThreshold', 'updatedAt'
+          'siteId', 'key', 'ownerUid', 'name', 'category', 'description', 'enabled',
+          'promoCode', 'promoDiscountPct', 'coupons', 'pickupDelayHours', 'defaultLowStockThreshold', 'updatedAt'
         ])
+        && (!('siteId' in data) || isValidId(data.siteId))
         && isValidId(data.key)
         && isValidId(data.ownerUid)
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
@@ -167,6 +215,7 @@ service cloud.firestore {
         && data.enabled is bool
         && (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 32))
         && (!('promoDiscountPct' in data) || (data.promoDiscountPct is int && data.promoDiscountPct >= 0 && data.promoDiscountPct <= 90))
+        && (!('coupons' in data) || (data.coupons is list && data.coupons.size() <= 30))
         && (!('pickupDelayHours' in data) || (data.pickupDelayHours is int && data.pickupDelayHours >= 1 && data.pickupDelayHours <= 168))
         && (!('defaultLowStockThreshold' in data) || (data.defaultLowStockThreshold is int && data.defaultLowStockThreshold >= 0 && data.defaultLowStockThreshold <= 1000))
         && data.updatedAt is timestamp;
@@ -180,11 +229,13 @@ service cloud.firestore {
         'createdAt', 'updatedAt'
       ])
         && data.keys().hasOnly([
-          'orderNumber', 'storeOwnerUid', 'customerName', 'customerEmail', 'customerPhone',
+          'siteId', 'orderNumber', 'storeOwnerUid', 'customerName', 'customerEmail', 'customerPhone',
           'deliveryMode', 'shippingAddress', 'promoCodeApplied', 'discountAmount',
           'subtotal', 'total', 'itemCount', 'itemsSummary', 'items', 'status',
+          'paymentProvider', 'paymentStatus', 'stripeSessionId', 'quoteSignature',
           'createdAt', 'updatedAt'
         ])
+        && (!('siteId' in data) || isValidId(data.siteId))
         && isValidId(data.orderNumber)
         && isValidId(data.storeOwnerUid)
         && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100
@@ -200,8 +251,57 @@ service cloud.firestore {
         && data.itemsSummary is string && data.itemsSummary.size() >= 2 && data.itemsSummary.size() <= 500
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 20 && data.items[0] is map
         && data.status in ['pending', 'confirmed', 'shipped', 'cancelled']
+        && (!('paymentProvider' in data) || data.paymentProvider in ['manual', 'stripe'])
+        && (!('paymentStatus' in data) || data.paymentStatus in ['unpaid', 'pending_checkout', 'paid'])
+        && (!('stripeSessionId' in data) || (data.stripeSessionId is string && data.stripeSessionId.size() <= 200))
+        && (!('quoteSignature' in data) || (data.quoteSignature is string && data.quoteSignature.size() <= 128))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderTransition(fromStatus, toStatus) {
+      return (fromStatus == 'pending' && toStatus in ['confirmed', 'cancelled'])
+        || (fromStatus == 'confirmed' && toStatus in ['shipped', 'cancelled']);
+    }
+
+    function isOnlineOrderingEnabledForSite(siteId) {
+      return (
+        siteId == 'main'
+        && exists(/databases/$(database)/documents/modules/online_ordering)
+        && get(/databases/$(database)/documents/modules/online_ordering).data.enabled == true
+      ) || (
+        siteId != 'main'
+        && exists(/databases/$(database)/documents/modules/$(siteId + '__online_ordering'))
+        && get(/databases/$(database)/documents/modules/$(siteId + '__online_ordering')).data.enabled == true
+      );
+    }
+
+    function isReviewsEnabledForProduct(productId) {
+      return (
+        exists(/databases/$(database)/documents/public_products/$(productId))
+        && (
+          (
+            !('siteId' in get(/databases/$(database)/documents/public_products/$(productId)).data)
+            && exists(/databases/$(database)/documents/modules/reviews)
+            && get(/databases/$(database)/documents/modules/reviews).data.enabled == true
+          )
+          || (
+            ('siteId' in get(/databases/$(database)/documents/public_products/$(productId)).data)
+            && get(/databases/$(database)/documents/public_products/$(productId)).data.siteId == 'main'
+            && exists(/databases/$(database)/documents/modules/reviews)
+            && get(/databases/$(database)/documents/modules/reviews).data.enabled == true
+          )
+          || (
+            ('siteId' in get(/databases/$(database)/documents/public_products/$(productId)).data)
+            && get(/databases/$(database)/documents/public_products/$(productId)).data.siteId != 'main'
+            && exists(/databases/$(database)/documents/modules/$(get(/databases/$(database)/documents/public_products/$(productId)).data.siteId + '__reviews'))
+            && get(/databases/$(database)/documents/modules/$(get(/databases/$(database)/documents/public_products/$(productId)).data.siteId + '__reviews')).data.enabled == true
+          )
+        )
+      ) || (
+        exists(/databases/$(database)/documents/modules/reviews)
+        && get(/databases/$(database)/documents/modules/reviews).data.enabled == true
+      );
     }
 
     function isValidStockMovement(data) {
@@ -209,8 +309,9 @@ service cloud.firestore {
         'ownerUid', 'productId', 'productName', 'delta', 'previousStock', 'newStock', 'reason', 'createdAt'
       ])
         && data.keys().hasOnly([
-          'ownerUid', 'productId', 'productName', 'delta', 'previousStock', 'newStock', 'reason', 'isDemo', 'createdAt'
+          'siteId', 'ownerUid', 'productId', 'productName', 'delta', 'previousStock', 'newStock', 'reason', 'isDemo', 'createdAt'
         ])
+        && (!('siteId' in data) || isValidId(data.siteId))
         && isValidId(data.ownerUid)
         && isValidId(data.productId)
         && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120
@@ -229,10 +330,11 @@ service cloud.firestore {
         'channel', 'dateKey', 'createdAt'
       ])
         && data.keys().hasOnly([
-          'ownerUid', 'orderId', 'productId', 'productName', 'category',
+          'siteId', 'ownerUid', 'orderId', 'productId', 'productName', 'category',
           'quantity', 'unitPrice', 'unitCost', 'revenue', 'margin',
           'channel', 'dateKey', 'isDemo', 'createdAt'
         ])
+        && (!('siteId' in data) || isValidId(data.siteId))
         && isValidId(data.ownerUid)
         && isValidId(data.orderId)
         && isValidId(data.productId)
@@ -251,7 +353,8 @@ service cloud.firestore {
 
     function isValidReview(data) {
       return data.keys().hasAll(['productId', 'authorName', 'rating', 'comment', 'createdAt'])
-        && data.keys().hasOnly(['productId', 'authorName', 'rating', 'comment', 'verifiedPurchase', 'isDemo', 'createdAt'])
+        && data.keys().hasOnly(['siteId', 'productId', 'authorName', 'rating', 'comment', 'verifiedPurchase', 'isDemo', 'createdAt'])
+        && (!('siteId' in data) || isValidId(data.siteId))
         && isValidId(data.productId)
         && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80
         && data.rating is int && data.rating >= 1 && data.rating <= 5
@@ -263,7 +366,10 @@ service cloud.firestore {
 
     function isValidPage(data) {
       return data.keys().hasAll(['ownerUid', 'siteId', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'updatedAt'])
-        && data.keys().hasOnly(['ownerUid', 'siteId', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerUid', 'siteId', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks',
+          'seoTitle', 'seoDescription', 'ogImageUrl', 'noIndex', 'isDemo', 'createdAt', 'updatedAt'
+        ])
         && isValidId(data.ownerUid)
         && isValidId(data.siteId)
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
@@ -282,14 +388,64 @@ service cloud.firestore {
         && (data.blocks.size() < 8 || isValidPageBlock(data.blocks[7]))
         && (data.blocks.size() < 9 || isValidPageBlock(data.blocks[8]))
         && (data.blocks.size() < 10 || isValidPageBlock(data.blocks[9]))
+        && (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 160))
+        && (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 320))
+        && (!('ogImageUrl' in data) || isSafeUrl(data.ogImageUrl))
+        && (!('noIndex' in data) || data.noIndex is bool)
         && (!('isDemo' in data) || data.isDemo is bool)
         && (!('createdAt' in data) || data.createdAt is timestamp)
         && data.updatedAt is timestamp;
     }
 
+    function isValidThemePreset(data) {
+      return data.keys().hasAll(['siteId', 'ownerUid', 'name', 'tokens', 'updatedAt'])
+        && data.keys().hasOnly(['siteId', 'ownerUid', 'name', 'description', 'isBuiltIn', 'tokens', 'updatedAt'])
+        && isValidId(data.siteId)
+        && isValidId(data.ownerUid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 240))
+        && (!('isBuiltIn' in data) || data.isBuiltIn is bool)
+        && data.tokens is map
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll(['siteId', 'ownerUid', 'title', 'type', 'mimeType', 'url', 'folder', 'tags', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteId', 'ownerUid', 'title', 'altText', 'type', 'mimeType', 'url', 'storagePath',
+          'folder', 'tags', 'width', 'height', 'sizeBytes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.siteId)
+        && isValidId(data.ownerUid)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && (!('altText' in data) || (data.altText is string && data.altText.size() <= 240))
+        && data.type in ['image', 'video', 'document']
+        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 120
+        && isSafeUrl(data.url) && data.url.size() >= 1
+        && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 300))
+        && data.folder is string && data.folder.size() >= 1 && data.folder.size() <= 60
+        && data.tags is list && data.tags.size() <= 20
+        && (!('width' in data) || (data.width is int && data.width >= 0 && data.width <= 20000))
+        && (!('height' in data) || (data.height is int && data.height >= 0 && data.height <= 20000))
+        && (!('sizeBytes' in data) || (data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 50000000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReusableBlock(data) {
+      return data.keys().hasAll(['siteId', 'ownerUid', 'name', 'category', 'block', 'updatedAt'])
+        && data.keys().hasOnly(['siteId', 'ownerUid', 'name', 'category', 'block', 'updatedAt'])
+        && isValidId(data.siteId)
+        && isValidId(data.ownerUid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && isValidPageBlock(data.block)
+        && data.updatedAt is timestamp;
+    }
+
     function isLegacyOrSitePageOwner() {
       return isEmailAdmin()
-        || (('siteId' in existing()) && isSiteOwner(existing().siteId))
+        || (('siteId' in existing()) && isSiteMemberRole(existing().siteId, ['owner', 'editor']))
         || (!('siteId' in existing()) && isStoreOwner() && ('ownerUid' in existing()) && existing().ownerUid == request.auth.uid);
     }
 
@@ -298,147 +454,255 @@ service cloud.firestore {
       allow list: if true;
       allow create: if isVerified()
         && isValidId(boutiqueId)
-        && boutiqueId == 'main'
         && isValidBoutique(incoming())
         && incoming().ownerUid == request.auth.uid
         && incoming().updatedAt == request.time;
-      allow update: if isOwnerOrAdmin()
-        && isValidId(boutiqueId)
+      allow update: if isValidId(boutiqueId)
         && isValidBoutique(incoming())
         && incoming().ownerUid == existing().ownerUid
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'city', 'shopType', 'updatedAt']);
-      allow delete: if false;
+        && (
+          (
+            isSiteMemberRole(boutiqueId, ['owner'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'tagline', 'city', 'shopType', 'themeId', 'themeTokens',
+              'headerMenu', 'footerMenu', 'seoTitle', 'seoDescription', 'ogImageUrl', 'updatedAt'
+            ])
+          )
+          || (
+            isSiteMemberRole(boutiqueId, ['editor'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'themeId', 'themeTokens', 'headerMenu', 'footerMenu',
+              'seoTitle', 'seoDescription', 'ogImageUrl', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isEmailAdmin() && isValidId(boutiqueId) && boutiqueId != 'main';
+    }
+
+    match /boutique_members/{memberId} {
+      allow get: if isVerified()
+        && isValidId(memberId)
+        && (
+          isEmailAdmin()
+          || isSiteOwner(existing().siteId)
+          || (('uid' in existing()) && existing().uid == request.auth.uid)
+          || (('email' in request.auth.token) && existing().email == request.auth.token.email.lower())
+        );
+      allow list: if isVerified()
+        && (
+          isEmailAdmin()
+          || isSiteOwner(existing().siteId)
+          || (('uid' in existing()) && existing().uid == request.auth.uid)
+          || (('email' in request.auth.token) && existing().email == request.auth.token.email.lower())
+        );
+      allow create: if isValidId(memberId)
+        && isValidBoutiqueMember(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isSiteMemberRole(incoming().siteId, ['owner'])
+          || (
+            isVerified()
+            && memberId == incoming().siteId + '_' + request.auth.uid
+            && ('uid' in incoming()) && incoming().uid == request.auth.uid
+            && ('email' in request.auth.token)
+            && incoming().email == request.auth.token.email.lower()
+            && ('claimSourceId' in incoming())
+            && exists(/databases/$(database)/documents/boutique_members/$(incoming().claimSourceId))
+            && get(/databases/$(database)/documents/boutique_members/$(incoming().claimSourceId)).data.siteId == incoming().siteId
+            && get(/databases/$(database)/documents/boutique_members/$(incoming().claimSourceId)).data.email == request.auth.token.email.lower()
+            && get(/databases/$(database)/documents/boutique_members/$(incoming().claimSourceId)).data.role == incoming().role
+          )
+        );
+      allow update: if isValidId(memberId)
+        && isSiteMemberRole(existing().siteId, ['owner'])
+        && isValidBoutiqueMember(incoming())
+        && incoming().siteId == existing().siteId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'updatedAt']);
+      allow delete: if isValidId(memberId)
+        && (
+          isSiteMemberRole(existing().siteId, ['owner'])
+          || (
+            isVerified()
+            && ('email' in request.auth.token)
+            && existing().email == request.auth.token.email.lower()
+          )
+        );
     }
 
     // Private merchant catalog: costPrice, exact stock, thresholds, salesCount, inactive products
     match /products/{productId} {
       allow get: if isValidId(productId)
         && isVerified()
-        && (existing().ownerUid == request.auth.uid || isEmailAdmin());
+        && (
+          existing().ownerUid == request.auth.uid
+          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+        );
       allow list: if isVerified()
-        && (existing().ownerUid == request.auth.uid || isEmailAdmin());
-      allow create: if isOwnerOrAdmin()
-        && isValidId(productId)
+        && (
+          existing().ownerUid == request.auth.uid
+          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+        );
+      allow create: if isValidId(productId)
         && isValidProduct(incoming())
-        && (incoming().ownerUid == request.auth.uid || isEmailAdmin())
+        && isSiteMemberRole(resolvedIncomingSiteId(), ['owner', 'manager'])
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isOwnerOrAdmin()
-        && isValidId(productId)
+      allow update: if isValidId(productId)
         && isValidProduct(incoming())
+        && isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
         && incoming().ownerUid == existing().ownerUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'sku', 'category', 'description', 'price', 'costPrice',
-            'stock', 'lowStockThreshold', 'imageUrl', 'active', 'featured', 'isDemo', 'updatedAt'
+            'siteId', 'name', 'sku', 'category', 'description', 'price', 'costPrice',
+            'stock', 'lowStockThreshold', 'imageUrl', 'active', 'featured', 'variants', 'isDemo', 'updatedAt'
           ])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'variants', 'salesCount', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'salesCount', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'variants', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt'])
         );
-      allow delete: if isOwnerOrAdmin()
-        && isValidId(productId)
-        && (existing().ownerUid == request.auth.uid || isEmailAdmin());
+      allow delete: if isValidId(productId)
+        && (
+          existing().ownerUid == request.auth.uid
+          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+        );
     }
 
     // Public storefront catalog projection (no costPrice, no thresholds, no salesCount)
     match /public_products/{productId} {
       allow get: if isValidId(productId)
-        && (existing().active == true || (isVerified() && (existing().ownerUid == request.auth.uid || isEmailAdmin())));
+        && (
+          existing().active == true
+          || (
+            isVerified()
+            && (
+              existing().ownerUid == request.auth.uid
+              || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+            )
+          )
+        );
       allow list: if existing().active == true
-        || (isVerified() && (existing().ownerUid == request.auth.uid || isEmailAdmin()));
-      allow create: if isOwnerOrAdmin()
-        && isValidId(productId)
+        || (
+          isVerified()
+          && (
+            existing().ownerUid == request.auth.uid
+            || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+          )
+        );
+      allow create: if isValidId(productId)
         && isValidPublicProduct(incoming())
-        && (incoming().ownerUid == request.auth.uid || isEmailAdmin())
+        && isSiteMemberRole(resolvedIncomingSiteId(), ['owner', 'manager'])
         && incoming().updatedAt == request.time;
-      allow update: if isOwnerOrAdmin()
-        && isValidId(productId)
+      allow update: if isValidId(productId)
         && isValidPublicProduct(incoming())
+        && isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
         && incoming().ownerUid == existing().ownerUid
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'sku', 'category', 'description', 'price',
-          'availability', 'publicStock', 'imageUrl', 'active', 'featured', 'isDemo', 'updatedAt'
+          'siteId', 'name', 'sku', 'category', 'description', 'price',
+          'availability', 'publicStock', 'imageUrl', 'active', 'featured', 'variants', 'isDemo', 'updatedAt'
         ]);
-      allow delete: if isOwnerOrAdmin()
-        && isValidId(productId)
-        && (existing().ownerUid == request.auth.uid || isEmailAdmin());
+      allow delete: if isValidId(productId)
+        && (
+          existing().ownerUid == request.auth.uid
+          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+        );
     }
 
     match /modules/{moduleId} {
       allow get: if isValidId(moduleId);
       allow list: if true;
-      allow create: if isOwnerOrAdmin()
-        && isValidId(moduleId)
+      allow create: if isValidId(moduleId)
         && isValidModule(incoming())
-        && incoming().key == moduleId
-        && (incoming().ownerUid == request.auth.uid || isEmailAdmin())
+        && isSiteMemberRole(resolvedIncomingSiteId(), ['owner'])
         && incoming().updatedAt == request.time;
-      allow update: if isOwnerOrAdmin()
-        && isValidId(moduleId)
+      allow update: if isValidId(moduleId)
         && isValidModule(incoming())
+        && isSiteMemberRole(resolvedExistingSiteId(), ['owner'])
         && incoming().key == existing().key
         && incoming().ownerUid == existing().ownerUid
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'description', 'enabled', 'promoCode', 'promoDiscountPct', 'pickupDelayHours', 'defaultLowStockThreshold', 'updatedAt'
+          'siteId', 'name', 'description', 'enabled', 'promoCode', 'promoDiscountPct',
+          'coupons', 'pickupDelayHours', 'defaultLowStockThreshold', 'updatedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isEmailAdmin() && isValidId(moduleId);
     }
 
     match /orders/{orderId} {
-      allow get: if isOwnerOrAdmin() && isValidId(orderId);
-      allow list: if isVerified() && (existing().storeOwnerUid == request.auth.uid || isEmailAdmin());
+      allow get: if isValidId(orderId)
+        && isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager']);
+      allow list: if isVerified()
+        && (
+          existing().storeOwnerUid == request.auth.uid
+          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+        );
       allow create: if isValidId(orderId)
         && isValidOrder(incoming())
         && incoming().status == 'pending'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/boutiques/main)
-        && incoming().storeOwnerUid == get(/databases/$(database)/documents/boutiques/main).data.ownerUid
-        && exists(/databases/$(database)/documents/modules/online_ordering)
-        && get(/databases/$(database)/documents/modules/online_ordering).data.enabled == true;
-      allow update: if isOwnerOrAdmin()
-        && isValidId(orderId)
+        && exists(/databases/$(database)/documents/boutiques/$(resolvedIncomingSiteId()))
+        && incoming().storeOwnerUid == get(/databases/$(database)/documents/boutiques/$(resolvedIncomingSiteId())).data.ownerUid
+        && isOnlineOrderingEnabledForSite(resolvedIncomingSiteId());
+      allow update: if isValidId(orderId)
         && isValidOrder(incoming())
+        && isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
         && incoming().orderNumber == existing().orderNumber
         && incoming().storeOwnerUid == existing().storeOwnerUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isEmailAdmin()
-          || (existing().status in ['pending', 'confirmed'])
+          isValidOrderTransition(existing().status, incoming().status)
+          || isEmailAdmin()
         )
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt']);
       allow delete: if isEmailAdmin() && isValidId(orderId);
     }
 
     match /stock_movements/{movementId} {
-      allow get: if isOwnerOrAdmin() && isValidId(movementId);
-      allow list: if isVerified() && (existing().ownerUid == request.auth.uid || isEmailAdmin());
-      allow create: if isOwnerOrAdmin()
-        && isValidId(movementId)
+      allow get: if isValidId(movementId)
+        && isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager']);
+      allow list: if isVerified()
+        && (
+          existing().ownerUid == request.auth.uid
+          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+        );
+      allow create: if isValidId(movementId)
         && isValidStockMovement(incoming())
-        && (incoming().ownerUid == request.auth.uid || isEmailAdmin())
+        && isSiteMemberRole(resolvedIncomingSiteId(), ['owner', 'manager'])
         && exists(/databases/$(database)/documents/products/$(incoming().productId))
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if (isOwnerOrAdmin() && (existing().ownerUid == request.auth.uid || isEmailAdmin())) && isValidId(movementId);
+      allow delete: if isValidId(movementId)
+        && (
+          existing().ownerUid == request.auth.uid
+          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+        );
     }
 
     match /sales_records/{recordId} {
-      allow get: if isOwnerOrAdmin() && isValidId(recordId);
-      allow list: if isVerified() && (existing().ownerUid == request.auth.uid || isEmailAdmin());
-      allow create: if isOwnerOrAdmin()
-        && isValidId(recordId)
+      allow get: if isValidId(recordId)
+        && isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager']);
+      allow list: if isVerified()
+        && (
+          existing().ownerUid == request.auth.uid
+          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+        );
+      allow create: if isValidId(recordId)
         && isValidSaleRecord(incoming())
-        && (incoming().ownerUid == request.auth.uid || isEmailAdmin())
+        && isSiteMemberRole(resolvedIncomingSiteId(), ['owner', 'manager'])
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if (isOwnerOrAdmin() && (existing().ownerUid == request.auth.uid || isEmailAdmin())) && isValidId(recordId);
+      allow delete: if isValidId(recordId)
+        && (
+          existing().ownerUid == request.auth.uid
+          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+        );
     }
 
     match /reviews/{reviewId} {
@@ -453,25 +717,36 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/public_products/$(incoming().productId))
           || exists(/databases/$(database)/documents/products/$(incoming().productId))
         )
-        && exists(/databases/$(database)/documents/modules/reviews)
-        && get(/databases/$(database)/documents/modules/reviews).data.enabled == true;
+        && isReviewsEnabledForProduct(incoming().productId);
       allow update: if false;
-      allow delete: if isOwnerOrAdmin() && isValidId(reviewId);
+      allow delete: if isValidId(reviewId)
+        && isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager']);
     }
 
-    // CMS Pages: published pages are publicly readable; draft pages are owner/admin only.
+    // CMS Pages: published pages are publicly readable; draft pages are owner/editor/admin only.
     match /pages/{pageId} {
       allow get: if isValidId(pageId)
         && (
           (('published' in existing()) && existing().published == true)
-          || (isVerified() && ((('ownerUid' in existing()) && existing().ownerUid == request.auth.uid) || isEmailAdmin()))
+          || (
+            isVerified()
+            && (
+              (('ownerUid' in existing()) && existing().ownerUid == request.auth.uid)
+              || isLegacyOrSitePageOwner()
+            )
+          )
         );
       allow list: if (('published' in existing()) && existing().published == true)
-        || (isVerified() && ((('ownerUid' in existing()) && existing().ownerUid == request.auth.uid) || isEmailAdmin()));
+        || (
+          isVerified()
+          && (
+            (('ownerUid' in existing()) && existing().ownerUid == request.auth.uid)
+            || isLegacyOrSitePageOwner()
+          )
+        );
       allow create: if isValidId(pageId)
         && isValidPage(incoming())
-        && (isEmailAdmin() || isSiteOwner(incoming().siteId))
-        && (isEmailAdmin() || incoming().ownerUid == request.auth.uid)
+        && isSiteMemberRole(incoming().siteId, ['owner', 'editor'])
         && incoming().updatedAt == request.time;
       allow update: if isValidId(pageId)
         && isValidPage(incoming())
@@ -484,18 +759,77 @@ service cloud.firestore {
             ('siteId' in existing())
             && incoming().siteId == existing().siteId
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'isDemo', 'updatedAt'
+              'title', 'slug', 'isHomepage', 'published', 'order', 'blocks',
+              'seoTitle', 'seoDescription', 'ogImageUrl', 'noIndex', 'isDemo', 'updatedAt'
             ])
           )
           || (
             !('siteId' in existing())
             && incoming().siteId == 'main'
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'siteId', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks', 'isDemo', 'updatedAt'
+              'siteId', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks',
+              'seoTitle', 'seoDescription', 'ogImageUrl', 'noIndex', 'isDemo', 'updatedAt'
             ])
           )
         );
       allow delete: if isValidId(pageId) && isLegacyOrSitePageOwner();
+    }
+
+    match /themes/{themeId} {
+      allow get: if isValidId(themeId)
+        && (isSiteMemberRole(existing().siteId, ['owner', 'editor']));
+      allow list: if isVerified()
+        && isSiteMemberRole(existing().siteId, ['owner', 'editor']);
+      allow create: if isValidId(themeId)
+        && isValidThemePreset(incoming())
+        && isSiteMemberRole(incoming().siteId, ['owner', 'editor'])
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(themeId)
+        && isValidThemePreset(incoming())
+        && isSiteMemberRole(existing().siteId, ['owner', 'editor'])
+        && incoming().siteId == existing().siteId
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(themeId)
+        && isSiteMemberRole(existing().siteId, ['owner', 'editor']);
+    }
+
+    match /media_assets/{mediaId} {
+      allow get: if isValidId(mediaId)
+        && isSiteMemberRole(existing().siteId, ['owner', 'manager', 'editor']);
+      allow list: if isVerified()
+        && isSiteMemberRole(existing().siteId, ['owner', 'manager', 'editor']);
+      allow create: if isValidId(mediaId)
+        && isValidMediaAsset(incoming())
+        && isSiteMemberRole(incoming().siteId, ['owner', 'manager', 'editor'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(mediaId)
+        && isValidMediaAsset(incoming())
+        && isSiteMemberRole(existing().siteId, ['owner', 'manager', 'editor'])
+        && incoming().siteId == existing().siteId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'altText', 'folder', 'tags', 'updatedAt']);
+      allow delete: if isValidId(mediaId)
+        && isSiteMemberRole(existing().siteId, ['owner', 'manager', 'editor']);
+    }
+
+    match /reusable_blocks/{templateId} {
+      allow get: if isValidId(templateId)
+        && isSiteMemberRole(existing().siteId, ['owner', 'editor']);
+      allow list: if isVerified()
+        && isSiteMemberRole(existing().siteId, ['owner', 'editor']);
+      allow create: if isValidId(templateId)
+        && isValidReusableBlock(incoming())
+        && isSiteMemberRole(incoming().siteId, ['owner', 'editor'])
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(templateId)
+        && isValidReusableBlock(incoming())
+        && isSiteMemberRole(existing().siteId, ['owner', 'editor'])
+        && incoming().siteId == existing().siteId
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(templateId)
+        && isSiteMemberRole(existing().siteId, ['owner', 'editor']);
     }
   }
 }

@@ -24,6 +24,8 @@ export interface ContactServiceOptions {
   minElapsedMs?: number;
   maxStoredMessages?: number;
   now?: () => number;
+  redisRestUrl?: string;
+  redisRestToken?: string;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -59,7 +61,7 @@ function getClientIp(req: Request): string {
   return req.ip || req.socket?.remoteAddress || '127.0.0.1';
 }
 
-function isPrivateOrLoopbackIp(ip: string): boolean {
+export function isPrivateOrLoopbackIp(ip: string): boolean {
   const normalized = ip.replace(/^::ffff:/, '').toLowerCase();
   if (
     normalized === '127.0.0.1' ||
@@ -85,12 +87,18 @@ function isPrivateOrLoopbackIp(ip: string): boolean {
   return false;
 }
 
-async function isSafeWebhookUrl(rawUrl: string): Promise<boolean> {
+export async function isSafeOutboundWebhookUrl(rawUrl: string): Promise<boolean> {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase();
-    if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    if (
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === 'metadata.google.internal'
+    ) {
       return false;
     }
     if (net.isIP(host)) {
@@ -102,6 +110,27 @@ async function isSafeWebhookUrl(rawUrl: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+async function runRedisPipeline(
+  redisRestUrl: string,
+  redisRestToken: string,
+  commands: Array<Array<string | number>>,
+): Promise<Array<{ result?: unknown }> | null> {
+  if (!(await isSafeOutboundWebhookUrl(redisRestUrl))) {
+    return null;
+  }
+  const url = `${redisRestUrl.replace(/\/+$/, '')}/pipeline`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${redisRestToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(commands),
+  });
+  if (!resp.ok) return null;
+  return (await resp.json()) as Array<{ result?: unknown }>;
 }
 
 function appendMessageAtomic(
@@ -141,15 +170,39 @@ export function createContactRouter(options: ContactServiceOptions = {}): Router
   const minElapsedMs = options.minElapsedMs ?? 1500;
   const maxStoredMessages = options.maxStoredMessages ?? 500;
   const now = options.now ?? (() => Date.now());
+  const redisRestUrl =
+    options.redisRestUrl ?? process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const redisRestToken =
+    options.redisRestToken ?? process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
 
   const ipTimestamps = new Map<string, number[]>();
 
-  router.post('/', express.json({ limit: '16kb' }), async (req: Request, res: Response) => {
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-    const currentNow = now();
-    const clientIp = getClientIp(req);
+  async function checkSharedRateLimit(
+    clientIp: string,
+    currentNow: number,
+  ): Promise<{ allowed: boolean; retryAfterSec: number }> {
+    const key = `cms:contact:rl:${hashIp(clientIp)}`;
+    if (redisRestUrl && redisRestToken) {
+      try {
+        const windowSec = Math.max(1, Math.ceil(rateLimitWindowMs / 1000));
+        const res = await runRedisPipeline(redisRestUrl, redisRestToken, [
+          ['INCR', key],
+          ['EXPIRE', key, windowSec, 'NX'],
+          ['TTL', key],
+        ]);
+        const count = Number(res?.[0]?.result ?? 0);
+        const ttl = Math.max(1, Number(res?.[2]?.result ?? windowSec));
+        if (count > rateLimitMax) {
+          return { allowed: false, retryAfterSec: ttl };
+        }
+        if (count > 0) {
+          return { allowed: true, retryAfterSec: 0 };
+        }
+      } catch {
+        // Fallback to local sliding window when shared Redis store is unreachable
+      }
+    }
 
-    // 1. Sliding window per-IP rate limiting
     const recent = (ipTimestamps.get(clientIp) || []).filter(
       (ts) => currentNow - ts < rateLimitWindowMs,
     );
@@ -159,16 +212,19 @@ export function createContactRouter(options: ContactServiceOptions = {}): Router
         1,
         Math.ceil((rateLimitWindowMs - (currentNow - oldest)) / 1000),
       );
-      res.setHeader('Retry-After', String(retryAfterSec));
-      res.status(429).json({
-        ok: false,
-        code: 'RATE_LIMITED',
-        error: 'Trop de messages envoyés depuis cette adresse. Veuillez patienter quelques minutes.',
-      });
-      return;
+      return { allowed: false, retryAfterSec };
     }
+    recent.push(currentNow);
+    ipTimestamps.set(clientIp, recent);
+    return { allowed: true, retryAfterSec: 0 };
+  }
 
-    // 2. Honeypot check (bots commonly auto-fill hidden website/company fields)
+  router.post('/', express.json({ limit: '16kb' }), async (req: Request, res: Response) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const currentNow = now();
+    const clientIp = getClientIp(req);
+
+    // 1. Honeypot check
     const honeypot =
       typeof body.website === 'string'
         ? body.website.trim()
@@ -184,7 +240,7 @@ export function createContactRouter(options: ContactServiceOptions = {}): Router
       return;
     }
 
-    // 3. Minimum form interaction time check
+    // 2. Minimum form interaction time check
     if (body.formStartedAt !== undefined) {
       const startedAt = Number(body.formStartedAt);
       if (!Number.isFinite(startedAt) || startedAt > currentNow + 60_000) {
@@ -205,7 +261,7 @@ export function createContactRouter(options: ContactServiceOptions = {}): Router
       }
     }
 
-    // 4. Strict field validation
+    // 3. Strict field validation
     const name = sanitizeSingleLine(body.name, 100);
     const email = sanitizeSingleLine(body.email, 120).toLowerCase();
     const message = sanitizeMultiline(body.message, 2000);
@@ -240,7 +296,7 @@ export function createContactRouter(options: ContactServiceOptions = {}): Router
       return;
     }
 
-    // 5. Link spam filter
+    // 4. Link spam filter
     const linkMatches = message.match(LINK_REGEX) || [];
     if (linkMatches.length > 2) {
       res.status(400).json({
@@ -251,9 +307,17 @@ export function createContactRouter(options: ContactServiceOptions = {}): Router
       return;
     }
 
-    // Record attempt for rate limiting after basic payload inspection
-    recent.push(currentNow);
-    ipTimestamps.set(clientIp, recent);
+    // 5. Distributed/shared rate limiting
+    const rl = await checkSharedRateLimit(clientIp, currentNow);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec));
+      res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMITED',
+        error: 'Trop de messages envoyés depuis cette adresse. Veuillez patienter quelques minutes.',
+      });
+      return;
+    }
 
     const entry: StoredContactMessage = {
       id: `msg_${currentNow}_${Math.random().toString(36).slice(2, 8)}`,
@@ -267,23 +331,40 @@ export function createContactRouter(options: ContactServiceOptions = {}): Router
       createdAt: new Date(currentNow).toISOString(),
     };
 
-    try {
-      appendMessageAtomic(storagePath, entry, maxStoredMessages);
-    } catch (err) {
-      console.error('Contact persistence failure:', err);
-      res.status(500).json({
-        ok: false,
-        code: 'STORAGE_ERROR',
-        error: 'Impossible d’enregistrer votre message pour le moment.',
-      });
-      return;
+    let persistedExternally = false;
+    if (redisRestUrl && redisRestToken) {
+      try {
+        const key = `cms:contact:inbox:${siteId}`;
+        const pipe = await runRedisPipeline(redisRestUrl, redisRestToken, [
+          ['LPUSH', key, JSON.stringify(entry)],
+          ['LTRIM', key, 0, maxStoredMessages - 1],
+        ]);
+        if (pipe) persistedExternally = true;
+      } catch (err) {
+        console.warn('Redis contact persistence failed, using local fallback:', err);
+      }
+    }
+
+    if (!persistedExternally) {
+      try {
+        appendMessageAtomic(storagePath, entry, maxStoredMessages);
+      } catch (err) {
+        console.error('Contact persistence failure:', err);
+        res.status(500).json({
+          ok: false,
+          code: 'STORAGE_ERROR',
+          error: 'Impossible d’enregistrer votre message pour le moment.',
+        });
+        return;
+      }
     }
 
     const webhookUrl = process.env.CONTACT_WEBHOOK_URL?.trim();
-    if (webhookUrl && (await isSafeWebhookUrl(webhookUrl))) {
+    if (webhookUrl && (await isSafeOutboundWebhookUrl(webhookUrl))) {
       void fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        redirect: 'error',
         body: JSON.stringify({
           id: entry.id,
           boutiqueName: entry.boutiqueName,

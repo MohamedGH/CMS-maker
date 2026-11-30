@@ -955,16 +955,21 @@ function getPastDateKey(daysAgo: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+export function moduleDocIdForSite(siteId: string, key: ModuleKey): string {
+  return siteId === 'main' ? key : `${siteId}__${key}`;
+}
+
 export function buildDefaultPagesForPreset(
   ownerUid: string,
   preset: ShopTypePreset,
   idSuffix: string,
+  siteId = 'main',
 ): Page[] {
   return [
     {
       id: `${idSuffix}_page_home`,
       ownerUid,
-      siteId: 'main',
+      siteId,
       title: 'Accueil',
       slug: 'home',
       isHomepage: true,
@@ -1011,7 +1016,7 @@ export function buildDefaultPagesForPreset(
     {
       id: `${idSuffix}_page_catalog`,
       ownerUid,
-      siteId: 'main',
+      siteId,
       title: 'Catalogue',
       slug: 'catalog',
       isHomepage: false,
@@ -1031,7 +1036,7 @@ export function buildDefaultPagesForPreset(
     {
       id: `${idSuffix}_page_contact`,
       ownerUid,
-      siteId: 'main',
+      siteId,
       title: 'Contact & Atelier',
       slug: 'contact',
       isHomepage: false,
@@ -1065,11 +1070,14 @@ async function writeCatalogAndLedgersForPreset(
   ownerUid: string,
   preset: ShopTypePreset,
   idSuffix: string,
+  siteId = 'main',
 ): Promise<void> {
   const catalogBatch = writeBatch(db);
 
   for (const mod of DEFAULT_MODULES_TEMPLATE) {
+    const modDocId = moduleDocIdForSite(siteId, mod.key);
     const payload: Record<string, unknown> = {
+      siteId,
       key: mod.key,
       ownerUid,
       name: mod.name,
@@ -1086,16 +1094,21 @@ async function writeCatalogAndLedgersForPreset(
     } else if (mod.defaultLowStockThreshold !== undefined) {
       payload.defaultLowStockThreshold = mod.defaultLowStockThreshold;
     }
-    catalogBatch.set(doc(db, 'modules', mod.id), payload);
+    catalogBatch.set(doc(db, 'modules', modDocId), payload);
   }
 
+  const prodPrefix = siteId === 'main' ? '' : `${siteId}__`;
   for (const prod of preset.products) {
+    const prodId = `${prodPrefix}${prod.id}`;
     const fullProd: Product = {
       ...prod,
+      id: prodId,
+      siteId,
       ownerUid,
       isDemo: true,
     };
-    catalogBatch.set(doc(db, 'products', fullProd.id), {
+    catalogBatch.set(doc(db, 'products', prodId), {
+      siteId,
       ownerUid,
       name: fullProd.name,
       sku: fullProd.sku,
@@ -1115,7 +1128,8 @@ async function writeCatalogAndLedgersForPreset(
     });
 
     const pubProd = toPublicProduct(fullProd, true);
-    catalogBatch.set(doc(db, 'public_products', pubProd.id), {
+    catalogBatch.set(doc(db, 'public_products', prodId), {
+      siteId,
       ownerUid: pubProd.ownerUid,
       name: pubProd.name,
       sku: pubProd.sku,
@@ -1139,12 +1153,13 @@ async function writeCatalogAndLedgersForPreset(
   }
 
   const pagesBatch = writeBatch(db);
-  const defaultPages = buildDefaultPagesForPreset(ownerUid, preset, idSuffix);
+  const pagePrefix = siteId === 'main' ? idSuffix : `${siteId}_${idSuffix}`;
+  const defaultPages = buildDefaultPagesForPreset(ownerUid, preset, pagePrefix, siteId);
 
   for (const page of defaultPages) {
     pagesBatch.set(doc(db, 'pages', page.id), {
       ownerUid,
-      siteId: 'main',
+      siteId,
       title: page.title,
       slug: sanitizeSlug(page.slug),
       isHomepage: page.isHomepage,
@@ -1166,27 +1181,28 @@ async function writeCatalogAndLedgersForPreset(
   const p = preset.products;
 
   const sampleSales = [
-    { id: `${idSuffix}_sale_01`, daysAgo: 13, prod: p[0], qty: 3, channel: 'click_collect' },
-    { id: `${idSuffix}_sale_02`, daysAgo: 12, prod: p[2], qty: 5, channel: 'in_store' },
-    { id: `${idSuffix}_sale_03`, daysAgo: 10, prod: p[1], qty: 4, channel: 'online' },
-    { id: `${idSuffix}_sale_04`, daysAgo: 9, prod: p[5], qty: 4, channel: 'click_collect' },
-    { id: `${idSuffix}_sale_05`, daysAgo: 8, prod: p[3], qty: 5, channel: 'in_store' },
-    { id: `${idSuffix}_sale_06`, daysAgo: 6, prod: p[2], qty: 6, channel: 'online' },
-    { id: `${idSuffix}_sale_07`, daysAgo: 5, prod: p[0], qty: 2, channel: 'click_collect' },
-    { id: `${idSuffix}_sale_08`, daysAgo: 4, prod: p[3], qty: 4, channel: 'online' },
-    { id: `${idSuffix}_sale_09`, daysAgo: 3, prod: p[4], qty: 3, channel: 'in_store' },
-    { id: `${idSuffix}_sale_10`, daysAgo: 2, prod: p[1], qty: 5, channel: 'click_collect' },
-    { id: `${idSuffix}_sale_11`, daysAgo: 1, prod: p[0], qty: 4, channel: 'online' },
-    { id: `${idSuffix}_sale_12`, daysAgo: 0, prod: p[5], qty: 3, channel: 'click_collect' },
+    { id: `${pagePrefix}_sale_01`, daysAgo: 13, prod: p[0], qty: 3, channel: 'click_collect' },
+    { id: `${pagePrefix}_sale_02`, daysAgo: 12, prod: p[2], qty: 5, channel: 'in_store' },
+    { id: `${pagePrefix}_sale_03`, daysAgo: 10, prod: p[1], qty: 4, channel: 'online' },
+    { id: `${pagePrefix}_sale_04`, daysAgo: 9, prod: p[5], qty: 4, channel: 'click_collect' },
+    { id: `${pagePrefix}_sale_05`, daysAgo: 8, prod: p[3], qty: 5, channel: 'in_store' },
+    { id: `${pagePrefix}_sale_06`, daysAgo: 6, prod: p[2], qty: 6, channel: 'online' },
+    { id: `${pagePrefix}_sale_07`, daysAgo: 5, prod: p[0], qty: 2, channel: 'click_collect' },
+    { id: `${pagePrefix}_sale_08`, daysAgo: 4, prod: p[3], qty: 4, channel: 'online' },
+    { id: `${pagePrefix}_sale_09`, daysAgo: 3, prod: p[4], qty: 3, channel: 'in_store' },
+    { id: `${pagePrefix}_sale_10`, daysAgo: 2, prod: p[1], qty: 5, channel: 'click_collect' },
+    { id: `${pagePrefix}_sale_11`, daysAgo: 1, prod: p[0], qty: 4, channel: 'online' },
+    { id: `${pagePrefix}_sale_12`, daysAgo: 0, prod: p[5], qty: 3, channel: 'click_collect' },
   ] as const;
 
   for (const s of sampleSales) {
     const revenue = Number((s.prod.price * s.qty).toFixed(2));
     const margin = Number(((s.prod.price - s.prod.costPrice) * s.qty).toFixed(2));
     ledgerBatch.set(doc(db, 'sales_records', s.id), {
+      siteId,
       ownerUid,
       orderId: `ORD-${preset.id.toUpperCase()}-${s.id.slice(-7).toUpperCase()}`,
-      productId: s.prod.id,
+      productId: `${prodPrefix}${s.prod.id}`,
       productName: s.prod.name,
       category: s.prod.category,
       quantity: s.qty,
@@ -1204,7 +1220,7 @@ async function writeCatalogAndLedgersForPreset(
   const reasons = preset.movementReasons;
   const initialMovements = [
     {
-      id: `${idSuffix}_mov_01`,
+      id: `${pagePrefix}_mov_01`,
       product: p[0],
       delta: p[0].stock + 3,
       prev: 0,
@@ -1212,7 +1228,7 @@ async function writeCatalogAndLedgersForPreset(
       reason: reasons[0],
     },
     {
-      id: `${idSuffix}_mov_02`,
+      id: `${pagePrefix}_mov_02`,
       product: p[0],
       delta: -3,
       prev: p[0].stock + 3,
@@ -1220,7 +1236,7 @@ async function writeCatalogAndLedgersForPreset(
       reason: reasons[1],
     },
     {
-      id: `${idSuffix}_mov_03`,
+      id: `${pagePrefix}_mov_03`,
       product: p[1],
       delta: -4,
       prev: p[1].stock + 4,
@@ -1228,7 +1244,7 @@ async function writeCatalogAndLedgersForPreset(
       reason: reasons[2],
     },
     {
-      id: `${idSuffix}_mov_04`,
+      id: `${pagePrefix}_mov_04`,
       product: p[2],
       delta: p[2].stock,
       prev: 0,
@@ -1239,8 +1255,9 @@ async function writeCatalogAndLedgersForPreset(
 
   for (const m of initialMovements) {
     ledgerBatch.set(doc(db, 'stock_movements', m.id), {
+      siteId,
       ownerUid,
-      productId: m.product.id,
+      productId: `${prodPrefix}${m.product.id}`,
       productName: m.product.name,
       delta: m.delta,
       previousStock: m.prev,
@@ -1261,10 +1278,11 @@ async function writeCatalogAndLedgersForPreset(
 export async function seedInitialWorkspaceData(
   ownerUid: string,
   shopType: ShopType = DEFAULT_SHOP_TYPE,
+  siteId = 'main',
 ): Promise<void> {
   const preset = SHOP_TYPE_PRESETS[shopType];
   try {
-    await setDoc(doc(db, 'boutiques', 'main'), {
+    await setDoc(doc(db, 'boutiques', siteId), {
       name: preset.boutique.name,
       tagline: preset.boutique.tagline,
       city: preset.boutique.city,
@@ -1274,10 +1292,108 @@ export async function seedInitialWorkspaceData(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, 'boutiques/main');
+    handleFirestoreError(error, OperationType.CREATE, `boutiques/${siteId}`);
   }
 
-  await writeCatalogAndLedgersForPreset(ownerUid, preset, preset.id.slice(0, 3));
+  await writeCatalogAndLedgersForPreset(ownerUid, preset, preset.id.slice(0, 3), siteId);
+}
+
+/**
+ * Crée une nouvelle boutique multi-tenant indépendante.
+ * Si includeDemoCatalog vaut false, aucune donnée fictive n'est injectée :
+ * seuls la boutique, les modules essentiels et une page d'accueil vierge sont créés.
+ */
+export async function createNewBoutiqueStore(params: {
+  siteId: string;
+  ownerUid: string;
+  name: string;
+  tagline: string;
+  city: string;
+  shopType: ShopType;
+  includeDemoCatalog: boolean;
+}): Promise<void> {
+  const { siteId, ownerUid, name, tagline, city, shopType, includeDemoCatalog } = params;
+  const cleanSiteId = sanitizeId(siteId, 48).toLowerCase();
+  const preset = SHOP_TYPE_PRESETS[shopType];
+
+  try {
+    await setDoc(doc(db, 'boutiques', cleanSiteId), {
+      name: sanitizeText(name, 80) || preset.boutique.name,
+      tagline: sanitizeText(tagline, 160) || preset.boutique.tagline,
+      city: sanitizeText(city, 60) || preset.boutique.city,
+      ownerUid,
+      currency: 'EUR',
+      shopType,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `boutiques/${cleanSiteId}`);
+  }
+
+  if (includeDemoCatalog) {
+    await writeCatalogAndLedgersForPreset(ownerUid, preset, preset.id.slice(0, 3), cleanSiteId);
+    return;
+  }
+
+  const batch = writeBatch(db);
+  for (const mod of DEFAULT_MODULES_TEMPLATE) {
+    const modDocId = moduleDocIdForSite(cleanSiteId, mod.key);
+    const payload: Record<string, unknown> = {
+      siteId: cleanSiteId,
+      key: mod.key,
+      ownerUid,
+      name: mod.name,
+      category: mod.category,
+      description: mod.description,
+      enabled: mod.enabled,
+      updatedAt: serverTimestamp(),
+    };
+    if (mod.key === 'promotions') {
+      payload.promoCode = 'BIENVENUE10';
+      payload.promoDiscountPct = 10;
+    } else if (mod.key === 'click_collect') {
+      payload.pickupDelayHours = 2;
+    } else if (mod.defaultLowStockThreshold !== undefined) {
+      payload.defaultLowStockThreshold = mod.defaultLowStockThreshold;
+    }
+    batch.set(doc(db, 'modules', modDocId), payload);
+  }
+
+  batch.set(doc(db, 'pages', `${cleanSiteId}_page_home`), {
+    ownerUid,
+    siteId: cleanSiteId,
+    title: 'Accueil',
+    slug: 'home',
+    isHomepage: true,
+    published: true,
+    order: 0,
+    isDemo: false,
+    blocks: [
+      {
+        id: `blk_${cleanSiteId}_hero`,
+        type: 'hero',
+        title: sanitizeText(name, 80) || 'Bienvenue dans votre boutique',
+        subtitle: sanitizeText(city, 60) || 'Boutique',
+        content: sanitizeText(tagline, 160) || 'Ajoutez vos premiers articles depuis l’Espace Propriétaire.',
+        buttonText: 'Découvrir le catalogue',
+        buttonUrl: '#collection',
+      },
+      {
+        id: `blk_${cleanSiteId}_grid`,
+        type: 'productgrid',
+        title: 'Catalogue',
+        subtitle: 'Nos articles disponibles',
+        settings: { onlyFeatured: false },
+      },
+    ],
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `boutiques/${cleanSiteId}`);
+  }
 }
 
 export interface PresetSwitchResult {
@@ -1304,6 +1420,7 @@ export function planNonDestructivePresetProducts(
  * - Optionally imports missing demo products from the chosen preset (`importDemoCatalog`).
  */
 export async function applyShopTypePresetToExistingStore(params: {
+  siteId?: string;
   ownerUid: string;
   shopType: ShopType;
   existingProducts: Product[];
@@ -1313,6 +1430,7 @@ export async function applyShopTypePresetToExistingStore(params: {
   exposeExactStock?: boolean;
 }): Promise<PresetSwitchResult> {
   const {
+    siteId = 'main',
     ownerUid,
     shopType,
     existingProducts,
@@ -1325,7 +1443,7 @@ export async function applyShopTypePresetToExistingStore(params: {
   const preset = SHOP_TYPE_PRESETS[shopType];
 
   try {
-    await updateDoc(doc(db, 'boutiques', 'main'), {
+    await updateDoc(doc(db, 'boutiques', siteId), {
       name: preset.boutique.name,
       tagline: preset.boutique.tagline,
       city: preset.boutique.city,
@@ -1333,22 +1451,26 @@ export async function applyShopTypePresetToExistingStore(params: {
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, 'boutiques/main');
+    handleFirestoreError(error, OperationType.UPDATE, `boutiques/${siteId}`);
   }
 
   // Update sector promo/pickup defaults gently without removing existing modules
   const modBatch = writeBatch(db);
   let hasModUpdates = false;
-  if (existingModules.some((m) => m.id === 'promotions')) {
-    modBatch.update(doc(db, 'modules', 'promotions'), {
+  const promoModId = moduleDocIdForSite(siteId, 'promotions');
+  const ccModId = moduleDocIdForSite(siteId, 'click_collect');
+  if (existingModules.some((m) => m.id === promoModId || m.key === 'promotions')) {
+    const existingMod = existingModules.find((m) => m.key === 'promotions');
+    modBatch.update(doc(db, 'modules', existingMod?.id || promoModId), {
       promoCode: preset.promoCode,
       promoDiscountPct: preset.promoDiscountPct,
       updatedAt: serverTimestamp(),
     });
     hasModUpdates = true;
   }
-  if (existingModules.some((m) => m.id === 'click_collect')) {
-    modBatch.update(doc(db, 'modules', 'click_collect'), {
+  if (existingModules.some((m) => m.id === ccModId || m.key === 'click_collect')) {
+    const existingMod = existingModules.find((m) => m.key === 'click_collect');
+    modBatch.update(doc(db, 'modules', existingMod?.id || ccModId), {
       pickupDelayHours: preset.pickupDelayHours,
       updatedAt: serverTimestamp(),
     });
@@ -1370,9 +1492,12 @@ export async function applyShopTypePresetToExistingStore(params: {
     );
     if (missingDemoProducts.length > 0) {
       const batch = writeBatch(db);
+      const prodPrefix = siteId === 'main' ? '' : `${siteId}__`;
       for (const prod of missingDemoProducts) {
-        const demoProd: Product = { ...prod, ownerUid, isDemo: true };
-        batch.set(doc(db, 'products', demoProd.id), {
+        const prodId = `${prodPrefix}${prod.id}`;
+        const demoProd: Product = { ...prod, id: prodId, siteId, ownerUid, isDemo: true };
+        batch.set(doc(db, 'products', prodId), {
+          siteId,
           ownerUid,
           name: demoProd.name,
           sku: demoProd.sku,
@@ -1391,7 +1516,8 @@ export async function applyShopTypePresetToExistingStore(params: {
           updatedAt: serverTimestamp(),
         });
         const pub = toPublicProduct(demoProd, exposeExactStock);
-        batch.set(doc(db, 'public_products', pub.id), {
+        batch.set(doc(db, 'public_products', prodId), {
+          siteId,
           ownerUid: pub.ownerUid,
           name: pub.name,
           sku: pub.sku,
@@ -1504,6 +1630,7 @@ export function buildNonDestructiveMigrationPlan(params: {
  * Idempotent non-destructive migration for stores initialized before public_products / siteId pages.
  */
 export async function migrateExistingStoreData(params: {
+  siteId?: string;
   ownerUid: string;
   shopType: ShopType;
   products: Product[];
@@ -1511,7 +1638,7 @@ export async function migrateExistingStoreData(params: {
   pages: Page[];
   exposeExactStock: boolean;
 }): Promise<{ syncedPublicProducts: number; updatedPages: number; createdHomepage: boolean }> {
-  const { ownerUid, shopType, products, publicProductIds, pages, exposeExactStock } = params;
+  const { siteId = 'main', ownerUid, shopType, products, publicProductIds, pages, exposeExactStock } = params;
   const plan = buildNonDestructiveMigrationPlan({
     products,
     publicProductIds,
@@ -1534,8 +1661,9 @@ export async function migrateExistingStoreData(params: {
   const batch = writeBatch(db);
 
   for (const prod of plan.productsToSyncPublic) {
-    const pub = toPublicProduct(prod, exposeExactStock);
+    const pub = toPublicProduct({ ...prod, siteId: prod.siteId || siteId }, exposeExactStock);
     batch.set(doc(db, 'public_products', pub.id), {
+      siteId: pub.siteId || siteId,
       ownerUid: prod.ownerUid || ownerUid,
       name: pub.name,
       sku: pub.sku,
@@ -1547,6 +1675,7 @@ export async function migrateExistingStoreData(params: {
       imageUrl: pub.imageUrl,
       active: pub.active,
       featured: pub.featured,
+      ...(pub.variants ? { variants: pub.variants } : {}),
       ...(prod.isDemo !== undefined ? { isDemo: prod.isDemo } : {}),
       updatedAt: serverTimestamp(),
     });
@@ -1556,7 +1685,7 @@ export async function migrateExistingStoreData(params: {
   for (const pg of plan.pagesToBackfillSiteId) {
     const safeTitle = sanitizeText(pg.title || 'Page', 100);
     batch.update(doc(db, 'pages', pg.id), {
-      siteId: 'main',
+      siteId,
       title: safeTitle.length >= 2 ? safeTitle : 'Page',
       slug: sanitizeSlug(pg.slug || pg.title || 'page', 60),
       order: Math.max(0, Math.min(1000, Math.round(Number(pg.order) || 0))),
@@ -1590,11 +1719,12 @@ export async function migrateExistingStoreData(params: {
     const [homePage] = buildDefaultPagesForPreset(
       ownerUid,
       preset,
-      `${preset.id.slice(0, 3)}_migr`,
+      `${siteId}_${preset.id.slice(0, 3)}_migr`,
+      siteId,
     );
     batch.set(doc(db, 'pages', homePage.id), {
       ownerUid,
-      siteId: 'main',
+      siteId,
       title: homePage.title,
       slug: homePage.slug,
       isHomepage: true,

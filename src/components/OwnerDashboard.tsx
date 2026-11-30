@@ -5,32 +5,30 @@ import {
   ArrowLeft,
   BarChart3,
   Boxes,
+  Building2,
   CheckCircle2,
-  Copy,
-  ExternalLink,
-  Eye,
   FileText,
-  Home,
+  Image as ImageIcon,
   LayoutDashboard,
   LogIn,
   LogOut,
   Minus,
-  Monitor,
   Package,
+  Palette,
   Plus,
   Puzzle,
   ShoppingCart,
-  Smartphone,
-  Tablet,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
-  BlockItem,
-  BlockSettings,
-  BlockType,
   BoutiqueConfig,
+  BoutiqueMember,
+  CouponRule,
+  MediaAsset,
   ModuleKey,
+  NavMenuItem,
   Order,
   OrderStatus,
   OwnerSection,
@@ -38,10 +36,15 @@ import {
   PageBlock,
   Product,
   ProductReview,
+  ProductVariant,
+  ReusableBlockTemplate,
   SaleRecord,
   ShopModule,
   ShopType,
+  SiteRole,
   StockMovement,
+  ThemePreset,
+  ThemeTokens,
 } from '../types';
 import {
   formatCurrency,
@@ -51,27 +54,29 @@ import {
   SHOP_TYPE_LIST,
   SHOP_TYPE_PRESETS,
 } from '../data/seedData';
-import {
-  buildPagePath,
-  isSafeUrl,
-  isSlugUnique,
-  makeUniqueSlug,
-  sanitizeSafeUrl,
-  sanitizeSlug,
-  sortPagesByOrder,
-} from '../utils/cms';
+import { canRolePerform, sanitizeVariants } from '../utils/cms';
 import { ProductImage } from './ProductImage';
 import { AnalyticsView } from './AnalyticsView';
-import { PageRenderer } from './PageRenderer';
+import { VisualPageEditor } from './VisualPageEditor';
+import { ThemeCustomizer } from './ThemeCustomizer';
+import { MediaLibrary, MediaPickerModal } from './MediaLibrary';
+import { TeamManager } from './TeamManager';
 
 interface OwnerDashboardProps {
   user: User | null;
   authReady: boolean;
   isPersistedStore: boolean;
+  activeSiteId: string;
+  currentUserRole: SiteRole | null;
+  accessibleBoutiques: BoutiqueConfig[];
+  members: BoutiqueMember[];
   activeShopType: ShopType;
   boutique: BoutiqueConfig;
   products: Product[];
   pages: Page[];
+  customThemes: ThemePreset[];
+  mediaAssets: MediaAsset[];
+  reusableBlocks: ReusableBlockTemplate[];
   modules: Record<ModuleKey, ShopModule>;
   moduleList: ShopModule[];
   orders: Order[];
@@ -80,6 +85,15 @@ interface OwnerDashboardProps {
   reviews: ProductReview[];
   onSignInGoogle: () => Promise<void>;
   onSignOut: () => Promise<void>;
+  onSwitchSite: (siteId: string) => void;
+  onCreateStore: (payload: {
+    siteId: string;
+    name: string;
+    tagline: string;
+    city: string;
+    shopType: ShopType;
+    includeDemoCatalog: boolean;
+  }) => Promise<void>;
   onInitializeStore: (shopType: ShopType) => Promise<void>;
   onApplyShopTypePreset: (
     shopType: ShopType,
@@ -97,7 +111,41 @@ interface OwnerDashboardProps {
   }>;
   onReturnToStorefront: () => void;
   onOpenPageInStorefront: (path: string) => void;
-  onUpdateBoutique: (data: { name: string; tagline: string; city: string }) => Promise<void>;
+  onUpdateBoutique: (data: {
+    name: string;
+    tagline: string;
+    city: string;
+    seoTitle?: string;
+    seoDescription?: string;
+    ogImageUrl?: string;
+  }) => Promise<void>;
+  onApplyTheme: (themeId: string, tokens: ThemeTokens) => Promise<void>;
+  onSaveCustomTheme: (payload: {
+    name: string;
+    description: string;
+    tokens: ThemeTokens;
+  }) => Promise<void>;
+  onDeleteCustomTheme: (themeId: string) => Promise<void>;
+  onSaveMenus: (
+    headerMenu: NavMenuItem[],
+    footerMenu: NavMenuItem[],
+  ) => Promise<void>;
+  onSaveReusableBlock: (payload: {
+    name: string;
+    category: string;
+    block: PageBlock;
+  }) => Promise<void>;
+  onDeleteReusableBlock: (templateId: string) => Promise<void>;
+  onInviteMember: (payload: {
+    email: string;
+    role: Exclude<SiteRole, 'admin'>;
+    displayName: string;
+  }) => Promise<void>;
+  onUpdateMemberRole: (
+    memberId: string,
+    role: Exclude<SiteRole, 'admin'>,
+  ) => Promise<void>;
+  onRemoveMember: (memberId: string) => Promise<void>;
   onSaveProduct: (
     product: Omit<Product, 'id' | 'ownerUid' | 'salesCount' | 'createdAt' | 'updatedAt'>,
     existingId?: string,
@@ -120,7 +168,11 @@ interface OwnerDashboardProps {
     patch: Partial<
       Pick<
         ShopModule,
-        'promoCode' | 'promoDiscountPct' | 'pickupDelayHours' | 'defaultLowStockThreshold'
+        | 'promoCode'
+        | 'promoDiscountPct'
+        | 'coupons'
+        | 'pickupDelayHours'
+        | 'defaultLowStockThreshold'
       >
     >,
   ) => Promise<void>;
@@ -128,12 +180,22 @@ interface OwnerDashboardProps {
 
 const SECTION_LABELS: Record<OwnerSection, string> = {
   overview: "Vue d'ensemble",
-  products: 'Catalogue & Articles',
+  pages: 'Éditeur visuel CMS',
+  themes: 'Thèmes & Design',
+  media: 'Médiathèque',
+  products: 'Catalogue & Variantes',
   inventory: 'Gestion des Stocks',
   orders: 'Commandes en ligne',
   analytics: 'Analytics Ventes',
   modules: 'Modules & Boutique',
-  pages: 'Pages & Blocs CMS',
+  team: 'Multi-boutiques & Équipe',
+};
+
+const ROLE_BADGES: Record<SiteRole, string> = {
+  admin: 'Super Admin',
+  owner: 'Propriétaire',
+  manager: 'Responsable E-commerce',
+  editor: 'Éditeur CMS',
 };
 
 const ORDER_STATUS_META: Record<OrderStatus, { label: string; colorClass: string }> = {
@@ -147,10 +209,17 @@ export function OwnerDashboard({
   user,
   authReady,
   isPersistedStore,
+  activeSiteId,
+  currentUserRole,
+  accessibleBoutiques,
+  members,
   activeShopType,
   boutique,
   products,
   pages,
+  customThemes,
+  mediaAssets,
+  reusableBlocks,
   modules,
   moduleList,
   orders,
@@ -159,6 +228,8 @@ export function OwnerDashboard({
   reviews,
   onSignInGoogle,
   onSignOut,
+  onSwitchSite,
+  onCreateStore,
   onInitializeStore,
   onApplyShopTypePreset,
   onRemoveDemoData,
@@ -166,6 +237,15 @@ export function OwnerDashboard({
   onReturnToStorefront,
   onOpenPageInStorefront,
   onUpdateBoutique,
+  onApplyTheme,
+  onSaveCustomTheme,
+  onDeleteCustomTheme,
+  onSaveMenus,
+  onSaveReusableBlock,
+  onDeleteReusableBlock,
+  onInviteMember,
+  onUpdateMemberRole,
+  onRemoveMember,
   onSaveProduct,
   onDeleteProduct,
   onSavePage,
@@ -184,6 +264,7 @@ export function OwnerDashboard({
   const [orderFilter, setOrderFilter] = useState<'all' | OrderStatus>('all');
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [actionErrorMsg, setActionErrorMsg] = useState<string | null>(null);
 
   // Add / Edit Product Modal State
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -201,6 +282,8 @@ export function OwnerDashboard({
   );
   const [formActive, setFormActive] = useState(true);
   const [formFeatured, setFormFeatured] = useState(false);
+  const [formVariants, setFormVariants] = useState<ProductVariant[]>([]);
+  const [isProductMediaPickerOpen, setIsProductMediaPickerOpen] = useState(false);
 
   // Stock Adjustment Modal State
   const [stockTarget, setStockTarget] = useState<Product | null>(null);
@@ -208,10 +291,13 @@ export function OwnerDashboard({
   const [stockReason, setStockReason] = useState('Réapprovisionnement fournisseur');
   const [recordCounterSale, setRecordCounterSale] = useState(false);
 
-  // Boutique Identity Form State
+  // Boutique Identity & Global SEO Form State
   const [storeNameInput, setStoreNameInput] = useState(boutique.name);
   const [storeTaglineInput, setStoreTaglineInput] = useState(boutique.tagline);
   const [storeCityInput, setStoreCityInput] = useState(boutique.city);
+  const [seoTitleInput, setSeoTitleInput] = useState(boutique.seoTitle || '');
+  const [seoDescInput, setSeoDescInput] = useState(boutique.seoDescription || '');
+  const [ogImageInput, setOgImageInput] = useState(boutique.ogImageUrl || '');
 
   // Module inline config state
   const [promoCodeDraft, setPromoCodeDraft] = useState(
@@ -223,6 +309,12 @@ export function OwnerDashboard({
         SHOP_TYPE_PRESETS[activeShopType].promoDiscountPct,
     ),
   );
+  const [couponsDraft, setCouponsDraft] = useState<CouponRule[]>(
+    modules.promotions?.coupons || [],
+  );
+  const [newCouponCode, setNewCouponCode] = useState('');
+  const [newCouponPct, setNewCouponPct] = useState('10');
+  const [newCouponMin, setNewCouponMin] = useState('0');
   const [pickupHoursDraft, setPickupHoursDraft] = useState(
     String(
       modules.click_collect?.pickupDelayHours ??
@@ -234,253 +326,21 @@ export function OwnerDashboard({
   const [importDemoOnSwitch, setImportDemoOnSwitch] = useState(false);
   const [confirmPurgeDemo, setConfirmPurgeDemo] = useState(false);
 
-  // Pages & Blocks Builder State
-  const sortedPages = useMemo(() => sortPagesByOrder(pages), [pages]);
-  const [activePageId, setActivePageId] = useState<string>(sortedPages[0]?.id || '');
-  const [editingPageTitle, setEditingPageTitle] = useState('');
-  const [editingPageSlug, setEditingPageSlug] = useState('');
-  const [editingPagePublished, setEditingPagePublished] = useState(false);
-  const [editingPageOrder, setEditingPageOrder] = useState('0');
-  const [editingPageBlocks, setEditingPageBlocks] = useState<PageBlock[]>([]);
-  const [confirmDeletePageId, setConfirmDeletePageId] = useState<string | null>(null);
-  const [pageErrorMsg, setPageErrorMsg] = useState<string | null>(null);
-  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [previewViewport, setPreviewViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
-
-  // Block Edit Modal State
-  const [editingBlockIndex, setEditingBlockIndex] = useState<number | null>(null);
-  const [blockModalOpen, setBlockModalOpen] = useState(false);
-  const [blockTypeDraft, setBlockTypeDraft] = useState<BlockType>('richtext');
-  const [blockTitleDraft, setBlockTitleDraft] = useState('');
-  const [blockSubtitleDraft, setBlockSubtitleDraft] = useState('');
-  const [blockContentDraft, setBlockContentDraft] = useState('');
-  const [blockButtonTextDraft, setBlockButtonTextDraft] = useState('');
-  const [blockButtonUrlDraft, setBlockButtonUrlDraft] = useState('');
-  const [blockImageUrlDraft, setBlockImageUrlDraft] = useState('');
-  const [blockItemsDraft, setBlockItemsDraft] = useState<BlockItem[]>([]);
-  const [blockSettingsDraft, setBlockSettingsDraft] = useState<BlockSettings>({});
-
-  const activeEditablePage = useMemo(
-    () => sortedPages.find((p) => p.id === activePageId) || sortedPages[0],
-    [sortedPages, activePageId],
-  );
-
-  useEffect(() => {
-    if (activeEditablePage) {
-      setActivePageId(activeEditablePage.id);
-      setEditingPageTitle(activeEditablePage.title);
-      setEditingPageSlug(activeEditablePage.slug);
-      setEditingPagePublished(activeEditablePage.published);
-      setEditingPageOrder(String(activeEditablePage.order ?? 0));
-      setEditingPageBlocks(activeEditablePage.blocks || []);
-      setConfirmDeletePageId(null);
-      setPageErrorMsg(null);
-    }
-  }, [activeEditablePage?.id]);
-
-  const slugHasConflict = useMemo(() => {
-    if (!activeEditablePage) return false;
-    return !isSlugUnique(sortedPages, editingPageSlug, activeEditablePage.id);
-  }, [sortedPages, editingPageSlug, activeEditablePage]);
-
-  const handleSaveCurrentPage = async () => {
-    if (!activeEditablePage) return;
-    setPageErrorMsg(null);
-    const cleanSlug = sanitizeSlug(editingPageSlug || editingPageTitle, 60);
-    if (!isSlugUnique(sortedPages, cleanSlug, activeEditablePage.id)) {
-      setPageErrorMsg(`Le slug « /${cleanSlug} » est déjà utilisé par une autre page.`);
-      return;
-    }
-
-    setActionBusy('save-page');
-    try {
-      await onSavePage(
-        {
-          siteId: activeEditablePage.siteId || 'main',
-          title: sanitizeText(editingPageTitle, 100) || 'Nouvelle Page',
-          slug: cleanSlug,
-          isHomepage: activeEditablePage.isHomepage,
-          published: editingPagePublished,
-          order: Math.max(0, Math.min(1000, Math.round(Number(editingPageOrder) || 0))),
-          blocks: editingPageBlocks,
-          ...(activeEditablePage.isDemo !== undefined ? { isDemo: activeEditablePage.isDemo } : {}),
-        },
-        activeEditablePage.id,
-      );
-      setEditingPageSlug(cleanSlug);
-      setFeedbackMsg(`Page « ${editingPageTitle} » enregistrée (${editingPagePublished ? 'publiée' : 'brouillon'}).`);
-    } catch (err) {
-      setPageErrorMsg(err instanceof Error ? err.message : 'Erreur lors de l’enregistrement.');
-    } finally {
-      setActionBusy(null);
-    }
-  };
-
-  const handleCreateDraftPage = async () => {
-    setPageErrorMsg(null);
-    const newPageId = `page_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const uniqueSlug = makeUniqueSlug(sortedPages, 'nouvelle-page');
-    const maxOrder = sortedPages.reduce((m, p) => Math.max(m, Number(p.order) || 0), 0);
-    setActionBusy('create-page');
-    try {
-      await onSavePage(
-        {
-          siteId: 'main',
-          title: 'Nouvelle Page (Brouillon)',
-          slug: uniqueSlug,
-          isHomepage: false,
-          published: false,
-          order: Math.min(1000, maxOrder + 1),
-          isDemo: false,
-          blocks: [
-            {
-              id: `blk_${Date.now()}`,
-              type: 'hero',
-              title: 'Titre de votre nouvelle page',
-              subtitle: 'Brouillon en préparation',
-              content: 'Personnalisez ce texte puis activez « Page publiée » lorsque la page est prête.',
-              buttonText: 'Découvrir la boutique',
-              buttonUrl: '#collection',
-              imageUrl: SHOP_TYPE_PRESETS[activeShopType].studioImages[0].url,
-            },
-          ],
-        },
-        newPageId,
-      );
-      setActivePageId(newPageId);
-      setFeedbackMsg('Nouvelle page créée en état brouillon (non visible au public).');
-    } catch (err) {
-      setPageErrorMsg(err instanceof Error ? err.message : 'Création impossible.');
-    } finally {
-      setActionBusy(null);
-    }
-  };
-
-  const handleAddBlock = (type: BlockType) => {
-    const newBlock: PageBlock = {
-      id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      type,
-      title:
-        type === 'hero'
-          ? 'Nouveau Titre Hero'
-          : type === 'productgrid'
-            ? 'Catalogue de la Boutique'
-            : type === 'featuredproducts'
-              ? 'Sélection Signature'
-              : type === 'openinghours'
-                ? 'Horaires d’ouverture'
-                : type === 'testimonials'
-                  ? 'Témoignages'
-                  : type === 'faq'
-                    ? 'Questions fréquentes'
-                    : type === 'imagegallery'
-                      ? 'Galerie photo'
-                      : type === 'categorygrid'
-                        ? 'Nos rayons'
-                        : type === 'blogfeed'
-                          ? 'Actualités de la maison'
-                          : 'Nouveau bloc',
-      subtitle: 'Sous-titre explicatif',
-      content: 'Contenu descriptif du bloc...',
-      buttonText: 'En savoir plus',
-      buttonUrl: '#collection',
-      imageUrl: SHOP_TYPE_PRESETS[activeShopType].studioImages[0].url,
-      settings:
-        type === 'featuredproducts'
-          ? { onlyFeatured: true, maxItems: 4 }
-          : type === 'productgrid'
-            ? { onlyFeatured: false, categoryFilter: 'Tous' }
-            : undefined,
-      items:
-        type === 'testimonials'
-          ? [
-              {
-                id: `it_${Date.now()}`,
-                title: 'Nom du client',
-                description: 'Saisissez un témoignage client réel.',
-                rating: 5,
-                author: 'Client',
-              },
-            ]
-          : type === 'faq'
-            ? [
-                {
-                  id: `it_${Date.now()}`,
-                  question: 'Quels sont les délais de préparation ?',
-                  answer: 'Précisez votre réponse ici.',
-                },
-              ]
-            : type === 'openinghours'
-              ? [
-                  {
-                    id: `it_${Date.now()}`,
-                    title: 'Mardi au Samedi',
-                    description: 'Renseignez vos horaires',
-                  },
-                ]
-              : type === 'imagegallery'
-                ? [
-                    {
-                      id: `it_${Date.now()}`,
-                      title: 'Savoir-faire atelier',
-                      description: 'Légende de la photographie',
-                      imageUrl: SHOP_TYPE_PRESETS[activeShopType].studioImages[0].url,
-                    },
-                  ]
-                : type === 'categorygrid' || type === 'blogfeed'
-                  ? [
-                      {
-                        id: `it_${Date.now()}`,
-                        title: 'Élément 1',
-                        subtitle: 'Catégorie ou date',
-                        description: 'Description courte.',
-                      },
-                    ]
-                  : [],
-    };
-    setEditingPageBlocks((prev) => [...prev, newBlock]);
-  };
-
-  const handleRemoveBlock = (idx: number) => {
-    setEditingPageBlocks((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  const handleMoveBlock = (idx: number, direction: 'up' | 'down') => {
-    const nextIdx = direction === 'up' ? idx - 1 : idx + 1;
-    if (nextIdx < 0 || nextIdx >= editingPageBlocks.length) return;
-    const copy = [...editingPageBlocks];
-    const [moved] = copy.splice(idx, 1);
-    copy.splice(nextIdx, 0, moved);
-    setEditingPageBlocks(copy);
-  };
-
-  const createEmptyBlockItem = (type: BlockType): BlockItem => {
-    const id = `it_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
-    if (type === 'faq') {
-      return { id, question: 'Nouvelle question ?', answer: 'Votre réponse.' };
-    }
-    if (type === 'testimonials') {
-      return { id, author: 'Nom du client', rating: 5, description: 'Texte du témoignage.' };
-    }
-    if (type === 'openinghours') {
-      return { id, title: 'Jour / Période', description: '09:00 - 18:00' };
-    }
-    if (type === 'imagegallery') {
-      return {
-        id,
-        title: 'Nouvelle photo',
-        description: 'Description',
-        imageUrl: SHOP_TYPE_PRESETS[activeShopType].studioImages[0].url,
-      };
-    }
-    return { id, title: 'Nouvel élément', subtitle: '', description: 'Description' };
-  };
-
   useEffect(() => {
     setStoreNameInput(boutique.name);
     setStoreTaglineInput(boutique.tagline);
     setStoreCityInput(boutique.city);
-  }, [boutique.name, boutique.tagline, boutique.city]);
+    setSeoTitleInput(boutique.seoTitle || '');
+    setSeoDescInput(boutique.seoDescription || '');
+    setOgImageInput(boutique.ogImageUrl || '');
+  }, [
+    boutique.name,
+    boutique.tagline,
+    boutique.city,
+    boutique.seoTitle,
+    boutique.seoDescription,
+    boutique.ogImageUrl,
+  ]);
 
   useEffect(() => {
     setPromoCodeDraft(
@@ -492,6 +352,7 @@ export function OwnerDashboard({
           SHOP_TYPE_PRESETS[activeShopType].promoDiscountPct,
       ),
     );
+    setCouponsDraft(modules.promotions?.coupons || []);
     setPickupHoursDraft(
       String(
         modules.click_collect?.pickupDelayHours ??
@@ -502,6 +363,7 @@ export function OwnerDashboard({
     activeShopType,
     modules.promotions?.promoCode,
     modules.promotions?.promoDiscountPct,
+    modules.promotions?.coupons,
     modules.click_collect?.pickupDelayHours,
   ]);
 
@@ -520,6 +382,7 @@ export function OwnerDashboard({
     setFormImageUrl(preset.studioImages[0].url);
     setFormActive(true);
     setFormFeatured(false);
+    setFormVariants([]);
     setIsProductModalOpen(true);
   };
 
@@ -536,15 +399,19 @@ export function OwnerDashboard({
     setFormImageUrl(prod.imageUrl);
     setFormActive(prod.active);
     setFormFeatured(prod.featured);
+    setFormVariants(prod.variants ? prod.variants.map((v) => ({ ...v })) : []);
     setIsProductModalOpen(true);
   };
 
   const handleProductFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setActionErrorMsg(null);
     setActionBusy('save-product');
     try {
+      const cleanVariants = sanitizeVariants(formVariants);
       await onSaveProduct(
         {
+          siteId: activeSiteId,
           name: sanitizeText(formName, 120),
           sku: sanitizeId(formSku, 40).toUpperCase(),
           category: sanitizeText(formCategory, 60) || 'Général',
@@ -556,6 +423,7 @@ export function OwnerDashboard({
           imageUrl: sanitizeText(formImageUrl, 500),
           active: formActive,
           featured: formFeatured,
+          ...(cleanVariants ? { variants: cleanVariants } : {}),
         },
         editingProduct?.id,
       );
@@ -564,6 +432,10 @@ export function OwnerDashboard({
         editingProduct
           ? `Article « ${formName} » mis à jour.`
           : `Article « ${formName} » ajouté à la vitrine.`,
+      );
+    } catch (err) {
+      setActionErrorMsg(
+        err instanceof Error ? err.message : 'Erreur lors de la sauvegarde produit.',
       );
     } finally {
       setActionBusy(null);
@@ -754,49 +626,129 @@ export function OwnerDashboard({
     );
   }
 
-  const navItems: {
+  // Access Gate if user is signed in but has no RBAC permission on this persisted store
+  if (isPersistedStore && !currentUserRole) {
+    return (
+      <div className="min-h-screen bg-[#F7F7F5] flex items-center justify-center p-6">
+        <div className="bg-white border border-[#E6E4DE] rounded-xl p-8 max-w-md w-full space-y-5">
+          <div className="space-y-2">
+            <p className="text-xs font-mono text-[#DC2626]">Accès restreint</p>
+            <h1 className="font-serif text-2xl font-semibold text-[#18181B]">
+              {boutique.name}
+            </h1>
+            <p className="text-sm text-[#52525B] leading-relaxed">
+              Le compte <span className="font-mono text-xs">{user.email}</span> n’est pas autorisé à administrer cette boutique ({activeSiteId}). Demandez au propriétaire de vous inviter depuis l’onglet Équipe.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2">
+            {accessibleBoutiques.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onSwitchSite(accessibleBoutiques[0].id)}
+                className="w-full px-4 py-2.5 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] cursor-pointer"
+              >
+                Ouvrir ma boutique ({accessibleBoutiques[0].name})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onReturnToStorefront}
+              className="w-full px-4 py-2.5 text-xs font-medium border border-[#E6E4DE] rounded-lg hover:bg-[#FAF9F6] cursor-pointer"
+            >
+              Retourner à la vitrine publique
+            </button>
+            <button
+              type="button"
+              onClick={() => void onSignOut()}
+              className="w-full px-4 py-2 text-xs text-[#71717A] hover:text-[#18181B] cursor-pointer"
+            >
+              Changer de compte Google
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const effectiveRole: SiteRole = currentUserRole || 'owner';
+
+  const allNavItems: {
     id: OwnerSection;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     counter?: number;
+    perm: Parameters<typeof canRolePerform>[1];
   }[] = [
-    { id: 'overview', label: "Vue d'ensemble", icon: LayoutDashboard },
-    { id: 'products', label: 'Articles', icon: Package, counter: products.length },
+    { id: 'overview', label: "Vue d'ensemble", icon: LayoutDashboard, perm: 'view_overview' },
+    { id: 'pages', label: 'Éditeur visuel CMS', icon: FileText, counter: pages.length, perm: 'manage_pages' },
+    { id: 'themes', label: 'Thèmes & Design', icon: Palette, perm: 'manage_themes' },
+    { id: 'media', label: 'Médiathèque', icon: ImageIcon, counter: mediaAssets.length, perm: 'manage_media' },
+    { id: 'products', label: 'Articles', icon: Package, counter: products.length, perm: 'manage_products' },
     {
       id: 'inventory',
       label: 'Stocks',
       icon: Boxes,
       counter: lowStockProducts.length + outOfStockProducts.length,
+      perm: 'manage_inventory',
     },
     {
       id: 'orders',
       label: 'Commandes',
       icon: ShoppingCart,
       counter: pendingOrdersCount,
+      perm: 'manage_orders',
     },
-    { id: 'analytics', label: 'Analytics Ventes', icon: BarChart3 },
-    { id: 'modules', label: 'Modules', icon: Puzzle },
-    { id: 'pages', label: 'Pages & Blocs CMS', icon: FileText, counter: pages.length },
+    { id: 'analytics', label: 'Analytics Ventes', icon: BarChart3, perm: 'view_analytics' },
+    { id: 'modules', label: 'Modules & SEO', icon: Puzzle, perm: 'manage_modules' },
+    { id: 'team', label: 'Multi-boutiques & Équipe', icon: Users, perm: 'manage_team' },
   ];
+
+  const navItems = allNavItems.filter((it) => canRolePerform(effectiveRole, it.perm));
+  const activeSectionAllowed = navItems.some((it) => it.id === section);
+  const currentSection: OwnerSection = activeSectionAllowed
+    ? section
+    : navItems[0]?.id || 'overview';
 
   return (
     <div className="min-h-screen bg-[#F7F7F5] text-[#18181B] flex flex-col lg:flex-row">
       {/* Sidebar Navigation (260px on desktop) */}
       <aside className="w-full lg:w-[260px] bg-white border-b lg:border-b-0 lg:border-r border-[#E6E4DE] flex flex-col justify-between shrink-0">
         <div>
-          <div className="px-6 h-16 border-b border-[#E6E4DE] flex items-center justify-between">
-            <span className="font-serif text-xl font-semibold text-[#18181B] truncate">
-              {boutique.name}
-            </span>
-            <span className="text-[11px] font-medium text-[#71717A] shrink-0">
-              Pro
-            </span>
+          <div className="px-5 py-3.5 border-b border-[#E6E4DE] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-serif text-lg font-semibold text-[#18181B] truncate">
+                {boutique.name}
+              </span>
+              <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-[#FAF9F6] border border-[#E6E4DE] text-[#52525B] shrink-0">
+                {ROLE_BADGES[effectiveRole]}
+              </span>
+            </div>
+            {accessibleBoutiques.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-[#71717A] shrink-0" />
+                <select
+                  aria-label="Sélectionner une boutique"
+                  value={activeSiteId}
+                  onChange={(e) => onSwitchSite(e.target.value)}
+                  className="w-full text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded-md px-2 py-1 text-[#18181B]"
+                >
+                  {!accessibleBoutiques.some((b) => b.id === activeSiteId) && (
+                    <option value={activeSiteId}>{boutique.name} ({activeSiteId})</option>
+                  )}
+                  {accessibleBoutiques.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.id})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           <nav className="p-3 flex lg:flex-col gap-1 overflow-x-auto">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const active = section === item.id;
+              const active = currentSection === item.id;
               return (
                 <button
                   key={item.id}
@@ -858,7 +810,7 @@ export function OwnerDashboard({
             <span className="text-[#71717A] hidden sm:inline">Espace Propriétaire</span>
             <span className="text-[#71717A] hidden sm:inline">/</span>
             <h1 className="font-semibold text-[#18181B] truncate">
-              {SECTION_LABELS[section]}
+              {SECTION_LABELS[currentSection]}
             </h1>
           </div>
 
@@ -870,18 +822,20 @@ export function OwnerDashboard({
             >
               Vitrine
             </button>
-            <button
-              type="button"
-              onClick={openNewProductModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Nouvel article
-            </button>
+            {canRolePerform(effectiveRole, 'manage_products') && (
+              <button
+                type="button"
+                onClick={openNewProductModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Nouvel article
+              </button>
+            )}
           </div>
         </header>
 
-        <main className="flex-1 p-6 lg:p-8 max-w-[1320px] w-full mx-auto space-y-6">
+        <main className="flex-1 p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
           {feedbackMsg && (
             <div className="bg-white border border-[#E6E4DE] rounded-lg px-4 py-3 flex items-center justify-between text-xs text-[#18181B]">
               <span className="inline-flex items-center gap-2">
@@ -898,8 +852,24 @@ export function OwnerDashboard({
             </div>
           )}
 
+          {actionErrorMsg && (
+            <div className="bg-[#DC2626]/5 border border-[#DC2626]/30 rounded-lg px-4 py-3 flex items-center justify-between text-xs text-[#DC2626]">
+              <span className="inline-flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                {actionErrorMsg}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActionErrorMsg(null)}
+                className="text-[#DC2626] hover:opacity-75"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {/* SECTION 1: OVERVIEW */}
-          {section === 'overview' && (
+          {currentSection === 'overview' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 <div className="bg-white border border-[#E6E4DE] rounded-xl p-5 space-y-1">
@@ -1663,14 +1633,14 @@ export function OwnerDashboard({
                 </div>
               </div>
 
-              {/* Boutique Identity Settings */}
+              {/* Boutique Identity & Global SEO Settings */}
               <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-4">
                 <div>
                   <h2 className="text-sm font-semibold text-[#18181B]">
-                    Identité de la boutique vitrine
+                    Identité & Référencement SEO de la boutique vitrine
                   </h2>
                   <p className="text-xs text-[#71717A]">
-                    Ces informations s’affichent en temps réel sur votre vitrine publique.
+                    Ces informations alimentent l’en-tête vitrine, les balises Open Graph et Schema.org.
                   </p>
                 </div>
                 <form
@@ -1680,8 +1650,11 @@ export function OwnerDashboard({
                       name: sanitizeText(storeNameInput, 80),
                       tagline: sanitizeText(storeTaglineInput, 160),
                       city: sanitizeText(storeCityInput, 60),
+                      seoTitle: sanitizeText(seoTitleInput, 160),
+                      seoDescription: sanitizeText(seoDescInput, 320),
+                      ogImageUrl: ogImageInput.trim(),
                     });
-                    setFeedbackMsg('Identité de la boutique enregistrée.');
+                    setFeedbackMsg('Identité & paramètres SEO enregistrés.');
                   }}
                   className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end"
                 >
@@ -1709,6 +1682,19 @@ export function OwnerDashboard({
                       className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                     />
                   </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-[#52525B]">
+                      Titre SEO par défaut
+                    </label>
+                    <input
+                      type="text"
+                      value={seoTitleInput}
+                      onChange={(e) => setSeoTitleInput(e.target.value)}
+                      maxLength={160}
+                      placeholder={boutique.name}
+                      className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                    />
+                  </div>
                   <div className="space-y-1 md:col-span-2">
                     <label className="text-xs font-medium text-[#52525B]">
                       Description d’accroche
@@ -1721,11 +1707,37 @@ export function OwnerDashboard({
                       className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                     />
                   </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-[#52525B]">
+                      Image Open Graph (URL)
+                    </label>
+                    <input
+                      type="text"
+                      value={ogImageInput}
+                      onChange={(e) => setOgImageInput(e.target.value)}
+                      maxLength={500}
+                      placeholder="https://... ou /src/assets/..."
+                      className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                    />
+                  </div>
+                  <div className="space-y-1 md:col-span-2">
+                    <label className="text-xs font-medium text-[#52525B]">
+                      Meta description globale (SEO)
+                    </label>
+                    <input
+                      type="text"
+                      value={seoDescInput}
+                      onChange={(e) => setSeoDescInput(e.target.value)}
+                      maxLength={320}
+                      placeholder="Description affichée sur les moteurs de recherche..."
+                      className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
+                    />
+                  </div>
                   <button
                     type="submit"
                     className="px-4 py-2 text-xs font-semibold bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] h-[38px] cursor-pointer"
                   >
-                    Enregistrer l’identité
+                    Enregistrer identité & SEO
                   </button>
                 </form>
               </div>
@@ -1769,44 +1781,120 @@ export function OwnerDashboard({
 
                       {/* Module-specific configuration controls */}
                       {mod.key === 'promotions' && mod.enabled && (
-                        <div className="pt-3 border-t border-[#E6E4DE] flex items-end gap-2">
-                          <div className="flex-1 space-y-1">
-                            <label className="text-[11px] text-[#71717A]">Code promo</label>
-                            <input
-                              type="text"
-                              value={promoCodeDraft}
-                              onChange={(e) => setPromoCodeDraft(e.target.value.toUpperCase())}
-                              maxLength={32}
-                              className="w-full px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-md"
-                            />
+                        <div className="pt-3 border-t border-[#E6E4DE] space-y-3">
+                          <div className="flex items-end gap-2">
+                            <div className="flex-1 space-y-1">
+                              <label className="text-[11px] text-[#71717A]">Code principal</label>
+                              <input
+                                type="text"
+                                value={promoCodeDraft}
+                                onChange={(e) => setPromoCodeDraft(e.target.value.toUpperCase())}
+                                maxLength={32}
+                                className="w-full px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-md"
+                              />
+                            </div>
+                            <div className="w-20 space-y-1">
+                              <label className="text-[11px] text-[#71717A]">Remise %</label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={90}
+                                value={promoPctDraft}
+                                onChange={(e) => setPromoPctDraft(e.target.value)}
+                                className="w-full px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-md"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await onUpdateModuleConfig(mod, {
+                                  promoCode: sanitizeId(promoCodeDraft, 32),
+                                  promoDiscountPct: Math.min(
+                                    90,
+                                    Math.max(1, Math.round(Number(promoPctDraft) || 10)),
+                                  ),
+                                  coupons: couponsDraft,
+                                });
+                                setFeedbackMsg('Paramètres promotionnels & coupons mis à jour.');
+                              }}
+                              className="px-3 py-1.5 text-xs font-medium bg-[#18181B] text-white rounded-md cursor-pointer"
+                            >
+                              Enregistrer
+                            </button>
                           </div>
-                          <div className="w-20 space-y-1">
-                            <label className="text-[11px] text-[#71717A]">Remise %</label>
-                            <input
-                              type="number"
-                              min={1}
-                              max={90}
-                              value={promoPctDraft}
-                              onChange={(e) => setPromoPctDraft(e.target.value)}
-                              className="w-full px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-md"
-                            />
+
+                          <div className="bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg p-3 space-y-2">
+                            <p className="text-[11px] font-semibold text-[#18181B]">
+                              Coupons additionnels ({couponsDraft.length})
+                            </p>
+                            {couponsDraft.map((cp, cpIdx) => (
+                              <div key={cp.id} className="flex items-center justify-between gap-2 text-xs">
+                                <span className="font-mono font-semibold text-[#1B4332]">
+                                  {cp.code} (-{cp.discountPct}%
+                                  {cp.minSubtotal ? `, min ${cp.minSubtotal} €` : ''})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCouponsDraft((prev) =>
+                                      prev.filter((_, i) => i !== cpIdx),
+                                    )
+                                  }
+                                  className="text-[#DC2626] hover:underline cursor-pointer"
+                                >
+                                  Retirer
+                                </button>
+                              </div>
+                            ))}
+                            <div className="grid grid-cols-12 gap-1.5 pt-1">
+                              <input
+                                type="text"
+                                placeholder="CODE"
+                                value={newCouponCode}
+                                onChange={(e) => setNewCouponCode(e.target.value.toUpperCase())}
+                                maxLength={24}
+                                className="col-span-4 px-2 py-1 text-xs font-mono bg-white border border-[#E6E4DE] rounded"
+                              />
+                              <input
+                                type="number"
+                                min={1}
+                                max={90}
+                                placeholder="%"
+                                value={newCouponPct}
+                                onChange={(e) => setNewCouponPct(e.target.value)}
+                                className="col-span-3 px-2 py-1 text-xs font-mono bg-white border border-[#E6E4DE] rounded"
+                              />
+                              <input
+                                type="number"
+                                min={0}
+                                placeholder="Min €"
+                                value={newCouponMin}
+                                onChange={(e) => setNewCouponMin(e.target.value)}
+                                className="col-span-3 px-2 py-1 text-xs font-mono bg-white border border-[#E6E4DE] rounded"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const cleanCode = sanitizeId(newCouponCode, 24).toUpperCase();
+                                  if (!cleanCode) return;
+                                  setCouponsDraft((prev) => [
+                                    ...prev,
+                                    {
+                                      id: `cp_${Date.now()}`,
+                                      code: cleanCode,
+                                      discountPct: Math.min(90, Math.max(1, Math.round(Number(newCouponPct) || 10))),
+                                      minSubtotal: Math.max(0, Number(newCouponMin) || 0),
+                                      active: true,
+                                    },
+                                  ]);
+                                  setNewCouponCode('');
+                                }}
+                                className="col-span-2 px-2 py-1 text-xs font-semibold bg-[#1B4332] text-white rounded cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await onUpdateModuleConfig(mod, {
-                                promoCode: sanitizeId(promoCodeDraft, 32),
-                                promoDiscountPct: Math.min(
-                                  90,
-                                  Math.max(1, Math.round(Number(promoPctDraft) || 10)),
-                                ),
-                              });
-                              setFeedbackMsg('Paramètres promotionnels mis à jour.');
-                            }}
-                            className="px-3 py-1.5 text-xs font-medium bg-[#18181B] text-white rounded-md cursor-pointer"
-                          >
-                            Appliquer
-                          </button>
                         </div>
                       )}
 
@@ -1866,468 +1954,72 @@ export function OwnerDashboard({
             </div>
           )}
 
-          {/* SECTION 7: PAGES & BLOCKS CMS BUILDER */}
-          {section === 'pages' && (
-            <div className="space-y-6">
-              <div className="bg-white border border-[#E6E4DE] rounded-xl p-6 space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-base font-semibold text-[#18181B]">
-                      Assembleur de Pages & Blocs CMS
-                    </h2>
-                    <p className="text-xs text-[#71717A]">
-                      Créez vos pages en brouillon, configurez les blocs et prévisualisez le rendu exact avant publication.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsPreviewOpen((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                        isPreviewOpen
-                          ? 'bg-[#1B4332] text-white border-[#1B4332]'
-                          : 'bg-white text-[#18181B] border-[#E6E4DE] hover:bg-[#FAF9F6]'
-                      }`}
-                    >
-                      <Eye className="w-4 h-4" />
-                      {isPreviewOpen ? 'Fermer l’aperçu' : 'Prévisualisation en direct'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actionBusy !== null}
-                      onClick={() => void handleCreateDraftPage()}
-                      className="px-3 py-2 text-xs font-semibold bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] disabled:opacity-50 cursor-pointer"
-                    >
-                      + Nouvelle page (brouillon)
-                    </button>
-                  </div>
-                </div>
+          {/* SECTION 7: VISUAL DRAG & DROP PAGE EDITOR */}
+          {currentSection === 'pages' && (
+            <VisualPageEditor
+              siteId={activeSiteId}
+              activeShopType={activeShopType}
+              boutique={boutique}
+              pages={pages}
+              products={products}
+              reviews={reviews}
+              mediaAssets={mediaAssets}
+              reusableBlocks={reusableBlocks}
+              onlineOrderingEnabled={modules.online_ordering?.enabled ?? true}
+              stockBadgesEnabled={modules.stock_badges?.enabled ?? true}
+              canEdit={canRolePerform(effectiveRole, 'manage_pages')}
+              onSavePage={onSavePage}
+              onSetHomepage={onSetHomepage}
+              onDuplicatePage={onDuplicatePage}
+              onDeletePage={onDeletePage}
+              onSaveMenus={onSaveMenus}
+              onSaveReusableBlock={onSaveReusableBlock}
+              onDeleteReusableBlock={onDeleteReusableBlock}
+              onOpenPageInStorefront={onOpenPageInStorefront}
+              onFeedback={(msg) => setFeedbackMsg(msg)}
+            />
+          )}
 
-                {/* Page Selector Tabs sorted by order */}
-                <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-[#E6E4DE]">
-                  {sortedPages.map((pg) => (
-                    <button
-                      key={pg.id}
-                      type="button"
-                      onClick={() => setActivePageId(pg.id)}
-                      className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                        activePageId === pg.id
-                          ? 'bg-[#1B4332] text-white'
-                          : 'bg-[#FAF9F6] text-[#52525B] border border-[#E6E4DE] hover:text-[#18181B]'
-                      }`}
-                    >
-                      {pg.isHomepage && <Home className="w-3.5 h-3.5" />}
-                      <span>{pg.title}</span>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
-                          activePageId === pg.id
-                            ? 'bg-white/20 text-white'
-                            : pg.published
-                              ? 'bg-[#16A34A]/10 text-[#16A34A]'
-                              : 'bg-[#D97706]/10 text-[#D97706]'
-                        }`}
-                      >
-                        {pg.published ? 'Publiée' : 'Brouillon'}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+          {/* SECTION 8: THEME SYSTEM */}
+          {currentSection === 'themes' && (
+            <ThemeCustomizer
+              boutique={boutique}
+              customThemes={customThemes}
+              canEdit={canRolePerform(effectiveRole, 'manage_themes')}
+              onApplyTheme={onApplyTheme}
+              onSaveCustomTheme={onSaveCustomTheme}
+              onDeleteCustomTheme={onDeleteCustomTheme}
+              onFeedback={(msg) => setFeedbackMsg(msg)}
+            />
+          )}
 
-                {pageErrorMsg && (
-                  <div className="p-3 bg-[#DC2626]/5 border border-[#DC2626]/20 rounded-lg text-xs text-[#DC2626] flex items-center justify-between gap-2">
-                    <span>{pageErrorMsg}</span>
-                    <button type="button" onClick={() => setPageErrorMsg(null)}>
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
+          {/* SECTION 9: MEDIA LIBRARY */}
+          {currentSection === 'media' && (
+            <MediaLibrary
+              siteId={activeSiteId}
+              ownerUid={boutique.ownerUid || user.uid}
+              activeShopType={activeShopType}
+              assets={mediaAssets}
+              canEdit={canRolePerform(effectiveRole, 'manage_media')}
+              onFeedback={(msg) => setFeedbackMsg(msg)}
+            />
+          )}
 
-                {activeEditablePage && (
-                  <div className="space-y-6 pt-2">
-                    {/* Page Metadata & Lifecycle Controls */}
-                    <div className="bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl p-5 space-y-4">
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
-                        <div className="sm:col-span-4 space-y-1">
-                          <label className="text-xs font-medium text-[#52525B]">
-                            Titre de la page
-                          </label>
-                          <input
-                            type="text"
-                            value={editingPageTitle}
-                            onChange={(e) => setEditingPageTitle(e.target.value)}
-                            maxLength={100}
-                            className="w-full px-3 py-2 text-sm bg-white border border-[#E6E4DE] rounded-lg"
-                          />
-                        </div>
-                        <div className="sm:col-span-4 space-y-1">
-                          <label className="text-xs font-medium text-[#52525B]">
-                            Slug URL (/{sanitizeSlug(editingPageSlug || 'page')})
-                          </label>
-                          <input
-                            type="text"
-                            value={editingPageSlug}
-                            onChange={(e) => setEditingPageSlug(e.target.value)}
-                            maxLength={60}
-                            className={`w-full px-3 py-2 text-sm font-mono bg-white border rounded-lg ${
-                              slugHasConflict ? 'border-[#DC2626]' : 'border-[#E6E4DE]'
-                            }`}
-                          />
-                        </div>
-                        <div className="sm:col-span-2 space-y-1">
-                          <label className="text-xs font-medium text-[#52525B]">
-                            Ordre menu
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={1000}
-                            value={editingPageOrder}
-                            onChange={(e) => setEditingPageOrder(e.target.value)}
-                            className="w-full px-3 py-2 text-sm font-mono bg-white border border-[#E6E4DE] rounded-lg"
-                          />
-                        </div>
-                        <div className="sm:col-span-2 flex items-center h-[38px]">
-                          <label className="inline-flex items-center gap-2 text-xs font-medium text-[#18181B] cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={editingPagePublished}
-                              onChange={(e) => setEditingPagePublished(e.target.checked)}
-                              className="rounded border-[#E6E4DE]"
-                            />
-                            Page publiée
-                          </label>
-                        </div>
-                      </div>
-
-                      {slugHasConflict && (
-                        <p className="text-xs text-[#DC2626]">
-                          Ce slug est déjà attribué à une autre page. Veuillez choisir un slug unique.
-                        </p>
-                      )}
-
-                      <div className="pt-3 border-t border-[#E6E4DE] flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {!activeEditablePage.isHomepage ? (
-                            <button
-                              type="button"
-                              disabled={actionBusy !== null}
-                              onClick={async () => {
-                                setActionBusy('set-home');
-                                try {
-                                  await onSetHomepage(activeEditablePage.id);
-                                  setEditingPagePublished(true);
-                                  setFeedbackMsg(`« ${activeEditablePage.title} » est désormais la page d’accueil publiée.`);
-                                } finally {
-                                  setActionBusy(null);
-                                }
-                              }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-[#E6E4DE] rounded-lg hover:bg-[#F1F0EC] cursor-pointer"
-                            >
-                              <Home className="w-3.5 h-3.5" />
-                              Définir comme accueil
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#1B4332]/10 text-[#1B4332] rounded-lg">
-                              <Home className="w-3.5 h-3.5" />
-                              Page d’accueil active
-                            </span>
-                          )}
-
-                          <button
-                            type="button"
-                            disabled={actionBusy !== null}
-                            onClick={async () => {
-                              setActionBusy('dup-page');
-                              try {
-                                const newId = await onDuplicatePage(activeEditablePage);
-                                setActivePageId(newId);
-                                setFeedbackMsg(`Copie brouillon créée à partir de « ${activeEditablePage.title} ».`);
-                              } finally {
-                                setActionBusy(null);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-[#E6E4DE] rounded-lg hover:bg-[#F1F0EC] cursor-pointer"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                            Dupliquer (brouillon)
-                          </button>
-
-                          {activeEditablePage.published && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenPageInStorefront(
-                                  buildPagePath(
-                                    activeEditablePage.slug,
-                                    activeEditablePage.isHomepage,
-                                  ),
-                                )
-                              }
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-[#E6E4DE] rounded-lg hover:bg-[#F1F0EC] cursor-pointer"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              Ouvrir l’URL
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            disabled={activeEditablePage.isHomepage || actionBusy !== null}
-                            title={
-                              activeEditablePage.isHomepage
-                                ? 'Définissez d’abord une autre page d’accueil avant de supprimer celle-ci.'
-                                : 'Supprimer cette page'
-                            }
-                            onClick={() => setConfirmDeletePageId(activeEditablePage.id)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#DC2626] bg-white border border-[#E6E4DE] rounded-lg hover:bg-[#DC2626]/5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            Supprimer
-                          </button>
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={slugHasConflict || actionBusy !== null}
-                          onClick={() => void handleSaveCurrentPage()}
-                          className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] disabled:opacity-50 cursor-pointer"
-                        >
-                          {actionBusy === 'save-page' ? 'Enregistrement...' : 'Enregistrer la page'}
-                        </button>
-                      </div>
-
-                      {confirmDeletePageId === activeEditablePage.id && (
-                        <div className="p-3 bg-[#DC2626]/5 border border-[#DC2626]/20 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <span className="text-xs text-[#DC2626]">
-                            Confirmer la suppression définitive de la page « {activeEditablePage.title} » ?
-                          </span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                setActionBusy('delete-page');
-                                try {
-                                  const deletedTitle = activeEditablePage.title;
-                                  await onDeletePage(activeEditablePage.id);
-                                  setConfirmDeletePageId(null);
-                                  setFeedbackMsg(`Page « ${deletedTitle} » supprimée.`);
-                                } catch (err) {
-                                  setPageErrorMsg(
-                                    err instanceof Error ? err.message : 'Suppression impossible.',
-                                  );
-                                } finally {
-                                  setActionBusy(null);
-                                }
-                              }}
-                              className="px-3 py-1.5 text-xs font-semibold bg-[#DC2626] text-white rounded-md cursor-pointer"
-                            >
-                              Confirmer la suppression
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeletePageId(null)}
-                              className="px-3 py-1.5 text-xs font-medium bg-white border border-[#E6E4DE] rounded-md cursor-pointer"
-                            >
-                              Annuler
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Embedded Live Preview (works on drafts & unsaved blocks) */}
-                    {isPreviewOpen && (
-                      <div className="border border-[#E6E4DE] rounded-xl overflow-hidden bg-[#FAF9F6]">
-                        <div className="px-4 py-3 bg-white border-b border-[#E6E4DE] flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex items-center gap-2 text-xs">
-                            <span className="font-semibold text-[#18181B]">
-                              Prévisualisation en direct
-                            </span>
-                            <span className="font-mono text-[#71717A]">
-                              /{sanitizeSlug(editingPageSlug || 'page')}
-                            </span>
-                            {!editingPagePublished && (
-                              <span className="px-2 py-0.5 rounded bg-[#D97706]/10 text-[#D97706] font-medium">
-                                Brouillon (non visible au public)
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-1 p-1 bg-[#F1F0EC] rounded-lg">
-                            {(
-                              [
-                                { id: 'desktop', icon: Monitor, label: 'Bureau' },
-                                { id: 'tablet', icon: Tablet, label: 'Tablette' },
-                                { id: 'mobile', icon: Smartphone, label: 'Mobile' },
-                              ] as const
-                            ).map((vp) => {
-                              const Icon = vp.icon;
-                              return (
-                                <button
-                                  key={vp.id}
-                                  type="button"
-                                  onClick={() => setPreviewViewport(vp.id)}
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md cursor-pointer ${
-                                    previewViewport === vp.id
-                                      ? 'bg-white text-[#18181B] shadow-sm font-medium'
-                                      : 'text-[#52525B]'
-                                  }`}
-                                >
-                                  <Icon className="w-3.5 h-3.5" />
-                                  <span>{vp.label}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                        <div className="p-4 overflow-x-auto flex justify-center">
-                          <div
-                            className={`bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl transition-all ${
-                              previewViewport === 'mobile'
-                                ? 'w-[375px]'
-                                : previewViewport === 'tablet'
-                                  ? 'w-[768px]'
-                                  : 'w-full'
-                            }`}
-                          >
-                            <PageRenderer
-                              blocks={editingPageBlocks}
-                              boutique={boutique}
-                              products={products}
-                              reviews={reviews}
-                              pageSlug={editingPageSlug}
-                              onlineOrderingEnabled={modules.online_ordering?.enabled ?? true}
-                              stockBadgesEnabled={modules.stock_badges?.enabled ?? true}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Blocks Assembler */}
-                    <div className="space-y-4">
-                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                        <h3 className="text-sm font-semibold text-[#18181B]">
-                          Blocs composant cette page ({editingPageBlocks.length})
-                        </h3>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {(
-                            [
-                              'hero',
-                              'richtext',
-                              'productgrid',
-                              'featuredproducts',
-                              'testimonials',
-                              'faq',
-                              'openinghours',
-                              'imagegallery',
-                              'categorygrid',
-                              'blogfeed',
-                              'contactform',
-                              'cta',
-                              'image',
-                              'map',
-                            ] as BlockType[]
-                          ).map((bt) => (
-                            <button
-                              key={bt}
-                              type="button"
-                              onClick={() => handleAddBlock(bt)}
-                              className="px-2.5 py-1 text-xs font-medium bg-[#FAF9F6] border border-[#E6E4DE] rounded-md hover:bg-[#F1F0EC] text-[#52525B] hover:text-[#18181B] cursor-pointer"
-                            >
-                              + {bt}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="space-y-3">
-                        {editingPageBlocks.length === 0 ? (
-                          <div className="p-8 text-center bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl text-xs text-[#71717A]">
-                            Aucun bloc sur cette page. Cliquez sur les boutons ci-dessus pour ajouter des blocs.
-                          </div>
-                        ) : (
-                          editingPageBlocks.map((blk, idx) => (
-                            <div
-                              key={blk.id}
-                              className="bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-                            >
-                              <div className="space-y-1 min-w-0">
-                                <div className="flex items-center gap-2 text-xs">
-                                  <span className="font-mono px-2 py-0.5 bg-white border border-[#E6E4DE] rounded text-[#1B4332] font-semibold">
-                                    {blk.type}
-                                  </span>
-                                  <span className="font-medium text-[#18181B] truncate">
-                                    {blk.title || 'Bloc sans titre'}
-                                  </span>
-                                  {blk.items && blk.items.length > 0 && (
-                                    <span className="text-[11px] text-[#71717A]">
-                                      ({blk.items.length} élément{blk.items.length > 1 ? 's' : ''})
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-xs text-[#71717A] truncate max-w-xl">
-                                  {blk.content || blk.subtitle || 'Bloc configuré'}
-                                </p>
-                              </div>
-
-                              <div className="flex items-center gap-2 shrink-0">
-                                <button
-                                  type="button"
-                                  disabled={idx === 0}
-                                  onClick={() => handleMoveBlock(idx, 'up')}
-                                  className="p-1.5 border border-[#E6E4DE] bg-white rounded hover:bg-[#F1F0EC] disabled:opacity-30 cursor-pointer text-xs"
-                                >
-                                  Monter
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={idx === editingPageBlocks.length - 1}
-                                  onClick={() => handleMoveBlock(idx, 'down')}
-                                  className="p-1.5 border border-[#E6E4DE] bg-white rounded hover:bg-[#F1F0EC] disabled:opacity-30 cursor-pointer text-xs"
-                                >
-                                  Descendre
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingBlockIndex(idx);
-                                    setBlockTypeDraft(blk.type);
-                                    setBlockTitleDraft(blk.title || '');
-                                    setBlockSubtitleDraft(blk.subtitle || '');
-                                    setBlockContentDraft(blk.content || '');
-                                    setBlockButtonTextDraft(blk.buttonText || '');
-                                    setBlockButtonUrlDraft(blk.buttonUrl || '');
-                                    setBlockImageUrlDraft(blk.imageUrl || '');
-                                    setBlockItemsDraft(
-                                      blk.items ? blk.items.map((it) => ({ ...it })) : [],
-                                    );
-                                    setBlockSettingsDraft(
-                                      blk.settings ? { ...blk.settings } : {},
-                                    );
-                                    setBlockModalOpen(true);
-                                  }}
-                                  className="px-3 py-1.5 text-xs font-medium border border-[#E6E4DE] bg-white rounded hover:bg-[#F1F0EC] cursor-pointer"
-                                >
-                                  Éditer
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveBlock(idx)}
-                                  className="p-1.5 text-[#DC2626] border border-[#E6E4DE] bg-white rounded hover:bg-[#DC2626]/10 cursor-pointer"
-                                  aria-label="Supprimer le bloc"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+          {/* SECTION 10: MULTI-STORE & RBAC TEAM */}
+          {currentSection === 'team' && (
+            <TeamManager
+              activeSiteId={activeSiteId}
+              activeBoutique={boutique}
+              accessibleBoutiques={accessibleBoutiques}
+              members={members}
+              currentUserRole={effectiveRole}
+              onSwitchSite={onSwitchSite}
+              onCreateStore={onCreateStore}
+              onInviteMember={onInviteMember}
+              onUpdateMemberRole={onUpdateMemberRole}
+              onRemoveMember={onRemoveMember}
+              onFeedback={(msg) => setFeedbackMsg(msg)}
+            />
           )}
         </main>
       </div>
@@ -2438,9 +2130,19 @@ export function OwnerDashboard({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-[#52525B]">
-                  Visuel studio ou URL image
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-[#52525B]">
+                    Visuel studio, médiathèque ou URL image
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setIsProductMediaPickerOpen(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-[#1B4332]/10 text-[#1B4332] rounded-md hover:bg-[#1B4332]/20 cursor-pointer"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    Choisir dans la médiathèque
+                  </button>
+                </div>
                 <div className="flex flex-wrap gap-2">
                   {SHOP_TYPE_PRESETS[activeShopType].studioImages.map((opt) => (
                     <button
@@ -2465,6 +2167,118 @@ export function OwnerDashboard({
                   placeholder="/src/assets/images/..."
                   className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
                 />
+              </div>
+
+              {/* Product Variants Editor */}
+              <div className="p-3.5 bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-[#18181B]">
+                      Variantes & déclinaisons ({formVariants.length})
+                    </p>
+                    <p className="text-[11px] text-[#71717A]">
+                      Ex. formats, poids, tailles ou finitions avec delta tarifaire et stock dédié.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormVariants((prev) => [
+                        ...prev,
+                        {
+                          id: `var_${Date.now()}_${prev.length + 1}`,
+                          label: `Option ${prev.length + 1}`,
+                          skuSuffix: `V${prev.length + 1}`,
+                          priceDelta: 0,
+                          stock: 10,
+                        },
+                      ])
+                    }
+                    className="px-2.5 py-1 text-xs font-medium bg-[#18181B] text-white rounded-md cursor-pointer"
+                  >
+                    + Variante
+                  </button>
+                </div>
+
+                {formVariants.length > 0 && (
+                  <div className="space-y-2">
+                    {formVariants.map((variant, vIdx) => (
+                      <div
+                        key={variant.id}
+                        className="grid grid-cols-12 gap-2 items-center bg-white border border-[#E6E4DE] rounded-lg p-2"
+                      >
+                        <input
+                          type="text"
+                          placeholder="Libellé (ex. 500 g)"
+                          value={variant.label}
+                          onChange={(e) =>
+                            setFormVariants((prev) =>
+                              prev.map((it, i) =>
+                                i === vIdx ? { ...it, label: e.target.value } : it,
+                              ),
+                            )
+                          }
+                          className="col-span-4 px-2 py-1 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                        />
+                        <input
+                          type="text"
+                          placeholder="SKU"
+                          value={variant.skuSuffix}
+                          onChange={(e) =>
+                            setFormVariants((prev) =>
+                              prev.map((it, i) =>
+                                i === vIdx ? { ...it, skuSuffix: e.target.value } : it,
+                              ),
+                            )
+                          }
+                          className="col-span-2 px-2 py-1 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                        />
+                        <input
+                          type="number"
+                          step="0.01"
+                          title="Delta prix (€)"
+                          value={variant.priceDelta}
+                          onChange={(e) =>
+                            setFormVariants((prev) =>
+                              prev.map((it, i) =>
+                                i === vIdx
+                                  ? { ...it, priceDelta: Number(e.target.value) || 0 }
+                                  : it,
+                              ),
+                            )
+                          }
+                          className="col-span-3 px-2 py-1 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          title="Stock variante"
+                          value={variant.stock}
+                          onChange={(e) =>
+                            setFormVariants((prev) =>
+                              prev.map((it, i) =>
+                                i === vIdx
+                                  ? { ...it, stock: Math.max(0, Math.round(Number(e.target.value) || 0)) }
+                                  : it,
+                              ),
+                            )
+                          }
+                          className="col-span-2 px-2 py-1 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormVariants((prev) => prev.filter((_, i) => i !== vIdx))
+                          }
+                          aria-label="Supprimer la variante"
+                          className="col-span-1 text-[#DC2626] flex justify-center cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1">
@@ -2607,468 +2421,19 @@ export function OwnerDashboard({
         </div>
       )}
 
-      {/* Block Edit Modal (including nested items & productgrid/featuredproducts settings) */}
-      {blockModalOpen && editingBlockIndex !== null && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white border border-[#E6E4DE] rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-[#E6E4DE] pb-3">
-              <h3 className="text-base font-semibold text-[#18181B]">
-                Éditer le bloc [{blockTypeDraft}]
-              </h3>
-              <button type="button" onClick={() => setBlockModalOpen(false)}>
-                <X className="w-5 h-5 text-[#71717A]" />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-[#52525B]">Titre du bloc</label>
-                  <input
-                    type="text"
-                    maxLength={160}
-                    value={blockTitleDraft}
-                    onChange={(e) => setBlockTitleDraft(e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-[#52525B]">Sous-titre / Sur-titre</label>
-                  <input
-                    type="text"
-                    maxLength={240}
-                    value={blockSubtitleDraft}
-                    onChange={(e) => setBlockSubtitleDraft(e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-[#52525B]">Contenu / Description</label>
-                <textarea
-                  rows={3}
-                  maxLength={5000}
-                  value={blockContentDraft}
-                  onChange={(e) => setBlockContentDraft(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg resize-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-[#52525B]">Texte du bouton</label>
-                  <input
-                    type="text"
-                    maxLength={80}
-                    value={blockButtonTextDraft}
-                    onChange={(e) => setBlockButtonTextDraft(e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-[#52525B]">Lien / URL bouton</label>
-                  <input
-                    type="text"
-                    maxLength={500}
-                    value={blockButtonUrlDraft}
-                    onChange={(e) => setBlockButtonUrlDraft(e.target.value)}
-                    placeholder="#collection, /catalog ou https://..."
-                    className="w-full px-3 py-2 text-sm font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
-                  />
-                  {blockButtonUrlDraft.trim() !== '' && !isSafeUrl(blockButtonUrlDraft) && (
-                    <p className="text-[11px] text-[#DC2626]">
-                      URL refusée (utilisez /, #, https://, mailto: ou tel:).
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-[#52525B]">URL de l’image</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {SHOP_TYPE_PRESETS[activeShopType].studioImages.map((opt) => (
-                    <button
-                      key={opt.url}
-                      type="button"
-                      onClick={() => setBlockImageUrlDraft(opt.url)}
-                      className={`px-2 py-1 text-[11px] rounded border cursor-pointer ${
-                        blockImageUrlDraft === opt.url
-                          ? 'border-[#1B4332] bg-[#1B4332]/10 text-[#1B4332] font-medium'
-                          : 'border-[#E6E4DE] text-[#52525B]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="text"
-                  maxLength={500}
-                  value={blockImageUrlDraft}
-                  onChange={(e) => setBlockImageUrlDraft(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg"
-                />
-                {blockImageUrlDraft.trim() !== '' && !isSafeUrl(blockImageUrlDraft) && (
-                  <p className="text-[11px] text-[#DC2626]">
-                    URL d’image invalide ou non sécurisée.
-                  </p>
-                )}
-              </div>
-
-              {/* Product Grid / Featured Products Settings */}
-              {(blockTypeDraft === 'productgrid' || blockTypeDraft === 'featuredproducts') && (
-                <div className="p-4 bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl space-y-3">
-                  <p className="text-xs font-semibold text-[#18181B]">
-                    Options d’affichage catalogue
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-                    <label className="inline-flex items-center gap-2 text-xs text-[#18181B] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={
-                          blockSettingsDraft.onlyFeatured ??
-                          blockTypeDraft === 'featuredproducts'
-                        }
-                        onChange={(e) =>
-                          setBlockSettingsDraft((s) => ({
-                            ...s,
-                            onlyFeatured: e.target.checked,
-                          }))
-                        }
-                        className="rounded border-[#E6E4DE]"
-                      />
-                      Articles « Signature » uniquement
-                    </label>
-                    <div className="space-y-1">
-                      <label className="text-[11px] text-[#71717A]">Filtrer catégorie</label>
-                      <select
-                        value={blockSettingsDraft.categoryFilter || 'Tous'}
-                        onChange={(e) =>
-                          setBlockSettingsDraft((s) => ({
-                            ...s,
-                            categoryFilter: e.target.value,
-                          }))
-                        }
-                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#E6E4DE] rounded-lg"
-                      >
-                        <option value="Tous">Toutes les catégories</option>
-                        {Array.from(new Set(products.map((p) => p.category))).map((cat) => (
-                          <option key={cat} value={cat}>
-                            {cat}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] text-[#71717A]">Nombre max d’articles</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={50}
-                        placeholder="Illimité"
-                        value={blockSettingsDraft.maxItems ?? ''}
-                        onChange={(e) =>
-                          setBlockSettingsDraft((s) => ({
-                            ...s,
-                            maxItems: e.target.value ? Math.max(1, Number(e.target.value)) : undefined,
-                          }))
-                        }
-                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-[#E6E4DE] rounded-lg"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Nested Items Editor (FAQ, Testimonials, Opening Hours, Gallery, Category Grid, Blog) */}
-              {['faq', 'testimonials', 'openinghours', 'imagegallery', 'categorygrid', 'blogfeed'].includes(
-                blockTypeDraft,
-              ) && (
-                <div className="p-4 bg-[#FAF9F6] border border-[#E6E4DE] rounded-xl space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-[#18181B]">
-                      Éléments du bloc ({blockItemsDraft.length})
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setBlockItemsDraft((prev) => [
-                          ...prev,
-                          createEmptyBlockItem(blockTypeDraft),
-                        ])
-                      }
-                      className="px-2.5 py-1 text-xs font-medium bg-[#18181B] text-white rounded-md cursor-pointer"
-                    >
-                      + Ajouter un élément
-                    </button>
-                  </div>
-
-                  {blockItemsDraft.length === 0 ? (
-                    <p className="text-xs text-[#71717A] text-center py-3">
-                      Aucun élément configuré.
-                    </p>
-                  ) : (
-                    <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
-                      {blockItemsDraft.map((item, itemIdx) => (
-                        <div
-                          key={item.id}
-                          className="p-3 bg-white border border-[#E6E4DE] rounded-lg space-y-2"
-                        >
-                          <div className="flex items-center justify-between text-[11px] text-[#71717A]">
-                            <span>Élément #{itemIdx + 1}</span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setBlockItemsDraft((prev) =>
-                                  prev.filter((_, i) => i !== itemIdx),
-                                )
-                              }
-                              className="text-[#DC2626] hover:underline cursor-pointer"
-                            >
-                              Supprimer
-                            </button>
-                          </div>
-
-                          {blockTypeDraft === 'faq' && (
-                            <div className="space-y-2">
-                              <input
-                                type="text"
-                                placeholder="Question"
-                                value={item.question || ''}
-                                onChange={(e) =>
-                                  setBlockItemsDraft((prev) =>
-                                    prev.map((it, i) =>
-                                      i === itemIdx
-                                        ? { ...it, question: e.target.value }
-                                        : it,
-                                    ),
-                                  )
-                                }
-                                className="w-full px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
-                              />
-                              <textarea
-                                rows={2}
-                                placeholder="Réponse"
-                                value={item.answer || ''}
-                                onChange={(e) =>
-                                  setBlockItemsDraft((prev) =>
-                                    prev.map((it, i) =>
-                                      i === itemIdx
-                                        ? { ...it, answer: e.target.value }
-                                        : it,
-                                    ),
-                                  )
-                                }
-                                className="w-full px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded resize-none"
-                              />
-                            </div>
-                          )}
-
-                          {blockTypeDraft === 'testimonials' && (
-                            <div className="space-y-2">
-                              <div className="grid grid-cols-3 gap-2">
-                                <input
-                                  type="text"
-                                  placeholder="Auteur"
-                                  value={item.author || item.title || ''}
-                                  onChange={(e) =>
-                                    setBlockItemsDraft((prev) =>
-                                      prev.map((it, i) =>
-                                        i === itemIdx
-                                          ? {
-                                              ...it,
-                                              author: e.target.value,
-                                              title: e.target.value,
-                                            }
-                                          : it,
-                                      ),
-                                    )
-                                  }
-                                  className="col-span-2 px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
-                                />
-                                <select
-                                  value={item.rating || 5}
-                                  onChange={(e) =>
-                                    setBlockItemsDraft((prev) =>
-                                      prev.map((it, i) =>
-                                        i === itemIdx
-                                          ? { ...it, rating: Number(e.target.value) }
-                                          : it,
-                                      ),
-                                    )
-                                  }
-                                  className="px-2 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
-                                >
-                                  {[5, 4, 3, 2, 1].map((n) => (
-                                    <option key={n} value={n}>
-                                      {n}/5 ★
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              <textarea
-                                rows={2}
-                                placeholder="Commentaire"
-                                value={item.description || ''}
-                                onChange={(e) =>
-                                  setBlockItemsDraft((prev) =>
-                                    prev.map((it, i) =>
-                                      i === itemIdx
-                                        ? { ...it, description: e.target.value }
-                                        : it,
-                                    ),
-                                  )
-                                }
-                                className="w-full px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded resize-none"
-                              />
-                            </div>
-                          )}
-
-                          {blockTypeDraft === 'openinghours' && (
-                            <div className="grid grid-cols-2 gap-2">
-                              <input
-                                type="text"
-                                placeholder="Jour (ex. Mardi - Samedi)"
-                                value={item.title || ''}
-                                onChange={(e) =>
-                                  setBlockItemsDraft((prev) =>
-                                    prev.map((it, i) =>
-                                      i === itemIdx
-                                        ? { ...it, title: e.target.value }
-                                        : it,
-                                    ),
-                                  )
-                                }
-                                className="px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
-                              />
-                              <input
-                                type="text"
-                                placeholder="Plage horaire (ex. 09:00 - 19:00)"
-                                value={item.description || ''}
-                                onChange={(e) =>
-                                  setBlockItemsDraft((prev) =>
-                                    prev.map((it, i) =>
-                                      i === itemIdx
-                                        ? { ...it, description: e.target.value }
-                                        : it,
-                                    ),
-                                  )
-                                }
-                                className="px-2.5 py-1.5 text-xs font-mono bg-[#FAF9F6] border border-[#E6E4DE] rounded"
-                              />
-                            </div>
-                          )}
-
-                          {['imagegallery', 'categorygrid', 'blogfeed'].includes(
-                            blockTypeDraft,
-                          ) && (
-                            <div className="space-y-2">
-                              <div className="grid grid-cols-2 gap-2">
-                                <input
-                                  type="text"
-                                  placeholder="Titre"
-                                  value={item.title || ''}
-                                  onChange={(e) =>
-                                    setBlockItemsDraft((prev) =>
-                                      prev.map((it, i) =>
-                                        i === itemIdx
-                                          ? { ...it, title: e.target.value }
-                                          : it,
-                                      ),
-                                    )
-                                  }
-                                  className="px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
-                                />
-                                <input
-                                  type="text"
-                                  placeholder={
-                                    blockTypeDraft === 'imagegallery'
-                                      ? 'URL image'
-                                      : 'Sous-titre / Date'
-                                  }
-                                  value={
-                                    blockTypeDraft === 'imagegallery'
-                                      ? item.imageUrl || ''
-                                      : item.subtitle || ''
-                                  }
-                                  onChange={(e) =>
-                                    setBlockItemsDraft((prev) =>
-                                      prev.map((it, i) =>
-                                        i === itemIdx
-                                          ? blockTypeDraft === 'imagegallery'
-                                            ? { ...it, imageUrl: e.target.value }
-                                            : { ...it, subtitle: e.target.value }
-                                          : it,
-                                      ),
-                                    )
-                                  }
-                                  className="px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
-                                />
-                              </div>
-                              <input
-                                type="text"
-                                placeholder="Description"
-                                value={item.description || ''}
-                                onChange={(e) =>
-                                  setBlockItemsDraft((prev) =>
-                                    prev.map((it, i) =>
-                                      i === itemIdx
-                                        ? { ...it, description: e.target.value }
-                                        : it,
-                                    ),
-                                  )
-                                }
-                                className="w-full px-2.5 py-1.5 text-xs bg-[#FAF9F6] border border-[#E6E4DE] rounded"
-                              />
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="pt-3 border-t border-[#E6E4DE] flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setBlockModalOpen(false)}
-                className="px-4 py-2 text-xs font-medium border border-[#E6E4DE] rounded-lg"
-              >
-                Annuler
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const copy = [...editingPageBlocks];
-                  copy[editingBlockIndex] = {
-                    ...copy[editingBlockIndex],
-                    title: blockTitleDraft,
-                    subtitle: blockSubtitleDraft,
-                    content: blockContentDraft,
-                    buttonText: blockButtonTextDraft,
-                    buttonUrl: blockButtonUrlDraft.trim()
-                      ? sanitizeSafeUrl(blockButtonUrlDraft, '#collection')
-                      : '',
-                    imageUrl: blockImageUrlDraft.trim()
-                      ? sanitizeSafeUrl(blockImageUrlDraft, '')
-                      : '',
-                    items: blockItemsDraft,
-                    settings: blockSettingsDraft,
-                  };
-                  setEditingPageBlocks(copy);
-                  setBlockModalOpen(false);
-                }}
-                className="px-4 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] cursor-pointer"
-              >
-                Appliquer les modifications
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <MediaPickerModal
+        open={isProductMediaPickerOpen}
+        siteId={activeSiteId}
+        ownerUid={boutique.ownerUid || user.uid}
+        activeShopType={activeShopType}
+        assets={mediaAssets}
+        canEdit={canRolePerform(effectiveRole, 'manage_media')}
+        onSelectUrl={(url) => {
+          setFormImageUrl(url);
+          setIsProductMediaPickerOpen(false);
+        }}
+        onClose={() => setIsProductMediaPickerOpen(false)}
+      />
     </div>
   );
 }
