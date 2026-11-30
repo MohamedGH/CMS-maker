@@ -35,20 +35,28 @@ service cloud.firestore {
 
     function isSiteOwner(siteId) {
       return isVerified()
-        && isValidId(siteId)
+        && siteId is string
+        && siteId.size() >= 1
+        && siteId.size() <= 128
         && exists(/databases/$(database)/documents/boutiques/$(siteId))
         && get(/databases/$(database)/documents/boutiques/$(siteId)).data.ownerUid == request.auth.uid;
     }
 
     function isSiteMemberRole(siteId, allowedRoles) {
       return isVerified()
-        && isValidId(siteId)
         && (
           isEmailAdmin()
-          || isSiteOwner(siteId)
           || (
-            exists(/databases/$(database)/documents/boutique_members/$(siteId + '_' + request.auth.uid))
-            && get(/databases/$(database)/documents/boutique_members/$(siteId + '_' + request.auth.uid)).data.role in allowedRoles
+            siteId is string
+            && siteId.size() >= 1
+            && siteId.size() <= 128
+            && (
+              isSiteOwner(siteId)
+              || (
+                exists(/databases/$(database)/documents/boutique_members/$(siteId + '_' + request.auth.uid))
+                && get(/databases/$(database)/documents/boutique_members/$(siteId + '_' + request.auth.uid)).data.role in allowedRoles
+              )
+            )
           )
         );
     }
@@ -534,15 +542,23 @@ service cloud.firestore {
     // Private merchant catalog: costPrice, exact stock, thresholds, salesCount, inactive products
     match /products/{productId} {
       allow get: if isValidId(productId)
-        && isVerified()
         && (
-          existing().ownerUid == request.auth.uid
-          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+          isEmailAdmin()
+          || (
+            isVerified()
+            && (
+              existing().ownerUid == request.auth.uid
+              || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+            )
+          )
         );
-      allow list: if isVerified()
-        && (
-          existing().ownerUid == request.auth.uid
-          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+      allow list: if isEmailAdmin()
+        || (
+          isVerified()
+          && (
+            existing().ownerUid == request.auth.uid
+            || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+          )
         );
       allow create: if isValidId(productId)
         && isValidProduct(incoming())
@@ -586,6 +602,7 @@ service cloud.firestore {
           )
         );
       allow list: if existing().active == true
+        || isEmailAdmin()
         || (
           isVerified()
           && (
@@ -600,15 +617,19 @@ service cloud.firestore {
       allow update: if isValidId(productId)
         && isValidPublicProduct(incoming())
         && isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
-        && incoming().ownerUid == existing().ownerUid
+        && (incoming().ownerUid == existing().ownerUid || isEmailAdmin())
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'siteId', 'name', 'sku', 'category', 'description', 'price',
-          'availability', 'publicStock', 'imageUrl', 'active', 'featured', 'variants', 'isDemo', 'updatedAt'
-        ]);
+        && (
+          isEmailAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'siteId', 'name', 'sku', 'category', 'description', 'price',
+            'availability', 'publicStock', 'imageUrl', 'active', 'featured', 'variants', 'isDemo', 'updatedAt'
+          ])
+        );
       allow delete: if isValidId(productId)
         && (
-          existing().ownerUid == request.auth.uid
+          isEmailAdmin()
+          || (isVerified() && existing().ownerUid == request.auth.uid)
           || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
         );
     }
@@ -636,10 +657,13 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow get: if isValidId(orderId)
         && isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager']);
-      allow list: if isVerified()
-        && (
-          existing().storeOwnerUid == request.auth.uid
-          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+      allow list: if isEmailAdmin()
+        || (
+          isVerified()
+          && (
+            existing().storeOwnerUid == request.auth.uid
+            || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+          )
         );
       allow create: if isValidId(orderId)
         && isValidOrder(incoming())
@@ -667,10 +691,13 @@ service cloud.firestore {
     match /stock_movements/{movementId} {
       allow get: if isValidId(movementId)
         && isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager']);
-      allow list: if isVerified()
-        && (
-          existing().ownerUid == request.auth.uid
-          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+      allow list: if isEmailAdmin()
+        || (
+          isVerified()
+          && (
+            existing().ownerUid == request.auth.uid
+            || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+          )
         );
       allow create: if isValidId(movementId)
         && isValidStockMovement(incoming())
@@ -680,7 +707,8 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isValidId(movementId)
         && (
-          existing().ownerUid == request.auth.uid
+          isEmailAdmin()
+          || (isVerified() && existing().ownerUid == request.auth.uid)
           || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
         );
     }
@@ -688,10 +716,13 @@ service cloud.firestore {
     match /sales_records/{recordId} {
       allow get: if isValidId(recordId)
         && isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager']);
-      allow list: if isVerified()
-        && (
-          existing().ownerUid == request.auth.uid
-          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+      allow list: if isEmailAdmin()
+        || (
+          isVerified()
+          && (
+            existing().ownerUid == request.auth.uid
+            || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
+          )
         );
       allow create: if isValidId(recordId)
         && isValidSaleRecord(incoming())
@@ -700,7 +731,8 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isValidId(recordId)
         && (
-          existing().ownerUid == request.auth.uid
+          isEmailAdmin()
+          || (isVerified() && existing().ownerUid == request.auth.uid)
           || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager'])
         );
     }
@@ -737,6 +769,7 @@ service cloud.firestore {
           )
         );
       allow list: if (('published' in existing()) && existing().published == true)
+        || isEmailAdmin()
         || (
           isVerified()
           && (
@@ -751,7 +784,7 @@ service cloud.firestore {
       allow update: if isValidId(pageId)
         && isValidPage(incoming())
         && isLegacyOrSitePageOwner()
-        && incoming().ownerUid == existing().ownerUid
+        && (incoming().ownerUid == existing().ownerUid || isEmailAdmin())
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time
         && (
@@ -777,9 +810,19 @@ service cloud.firestore {
 
     match /themes/{themeId} {
       allow get: if isValidId(themeId)
-        && (isSiteMemberRole(existing().siteId, ['owner', 'editor']));
-      allow list: if isVerified()
-        && isSiteMemberRole(existing().siteId, ['owner', 'editor']);
+        && (
+          isEmailAdmin()
+          || (isVerified() && (('ownerUid' in existing()) && existing().ownerUid == request.auth.uid))
+          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'editor'])
+        );
+      allow list: if isEmailAdmin()
+        || (
+          isVerified()
+          && (
+            existing().ownerUid == request.auth.uid
+            || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'editor'])
+          )
+        );
       allow create: if isValidId(themeId)
         && isValidThemePreset(incoming())
         && isSiteMemberRole(incoming().siteId, ['owner', 'editor'])
@@ -795,9 +838,19 @@ service cloud.firestore {
 
     match /media_assets/{mediaId} {
       allow get: if isValidId(mediaId)
-        && isSiteMemberRole(existing().siteId, ['owner', 'manager', 'editor']);
-      allow list: if isVerified()
-        && isSiteMemberRole(existing().siteId, ['owner', 'manager', 'editor']);
+        && (
+          isEmailAdmin()
+          || (isVerified() && (('ownerUid' in existing()) && existing().ownerUid == request.auth.uid))
+          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager', 'editor'])
+        );
+      allow list: if isEmailAdmin()
+        || (
+          isVerified()
+          && (
+            existing().ownerUid == request.auth.uid
+            || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'manager', 'editor'])
+          )
+        );
       allow create: if isValidId(mediaId)
         && isValidMediaAsset(incoming())
         && isSiteMemberRole(incoming().siteId, ['owner', 'manager', 'editor'])
@@ -816,9 +869,19 @@ service cloud.firestore {
 
     match /reusable_blocks/{templateId} {
       allow get: if isValidId(templateId)
-        && isSiteMemberRole(existing().siteId, ['owner', 'editor']);
-      allow list: if isVerified()
-        && isSiteMemberRole(existing().siteId, ['owner', 'editor']);
+        && (
+          isEmailAdmin()
+          || (isVerified() && (('ownerUid' in existing()) && existing().ownerUid == request.auth.uid))
+          || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'editor'])
+        );
+      allow list: if isEmailAdmin()
+        || (
+          isVerified()
+          && (
+            existing().ownerUid == request.auth.uid
+            || isSiteMemberRole(resolvedExistingSiteId(), ['owner', 'editor'])
+          )
+        );
       allow create: if isValidId(templateId)
         && isValidReusableBlock(incoming())
         && isSiteMemberRole(incoming().siteId, ['owner', 'editor'])

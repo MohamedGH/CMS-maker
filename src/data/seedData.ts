@@ -1,6 +1,7 @@
 import {
   deleteDoc,
   doc,
+  getDoc,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -1661,8 +1662,44 @@ export async function migrateExistingStoreData(params: {
   const batch = writeBatch(db);
 
   for (const prod of plan.productsToSyncPublic) {
+    const pubRef = doc(db, 'public_products', prod.id);
+    const existingPubSnap = await getDoc(pubRef).catch(() => null);
+    if (existingPubSnap?.exists()) {
+      const existingData = existingPubSnap.data() as {
+        active?: boolean;
+        price?: number;
+        ownerUid?: string;
+      };
+      if (
+        existingData.active === Boolean(prod.active) &&
+        existingData.price === prod.price
+      ) {
+        continue;
+      }
+      const pub = toPublicProduct({ ...prod, siteId: prod.siteId || siteId }, exposeExactStock);
+      batch.set(pubRef, {
+        siteId: pub.siteId || siteId,
+        ownerUid: existingData.ownerUid || prod.ownerUid || ownerUid,
+        name: pub.name,
+        sku: pub.sku,
+        category: pub.category,
+        description: pub.description,
+        price: pub.price,
+        availability: pub.availability,
+        publicStock: pub.publicStock,
+        imageUrl: pub.imageUrl,
+        active: pub.active,
+        featured: pub.featured,
+        ...(pub.variants ? { variants: pub.variants } : {}),
+        ...(prod.isDemo !== undefined ? { isDemo: prod.isDemo } : {}),
+        updatedAt: serverTimestamp(),
+      });
+      syncedPublicProducts += 1;
+      continue;
+    }
+
     const pub = toPublicProduct({ ...prod, siteId: prod.siteId || siteId }, exposeExactStock);
-    batch.set(doc(db, 'public_products', pub.id), {
+    batch.set(pubRef, {
       siteId: pub.siteId || siteId,
       ownerUid: prod.ownerUid || ownerUid,
       name: pub.name,
@@ -1735,6 +1772,14 @@ export async function migrateExistingStoreData(params: {
       updatedAt: serverTimestamp(),
     });
     createdHomepage = true;
+  }
+
+  if (
+    syncedPublicProducts === 0 &&
+    updatedPages === 0 &&
+    !createdHomepage
+  ) {
+    return { syncedPublicProducts: 0, updatedPages: 0, createdHomepage: false };
   }
 
   try {

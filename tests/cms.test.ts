@@ -76,7 +76,7 @@ describe('1. Firestore Security Rules Hardening', () => {
     assert.ok(productsSectionMatch, 'Expected /products and /public_products rule blocks');
     const productsBlock = productsSectionMatch[0];
     assert.match(productsBlock, /allow get:\s*if[\s\S]*isVerified\(\)[\s\S]*existing\(\)\.ownerUid == request\.auth\.uid/);
-    assert.match(productsBlock, /allow list:\s*if isVerified\(\)[\s\S]*existing\(\)\.ownerUid == request\.auth\.uid/);
+    assert.match(productsBlock, /allow list:\s*if[\s\S]*isVerified\(\)[\s\S]*existing\(\)\.ownerUid == request\.auth\.uid/);
     assert.doesNotMatch(productsBlock, /allow get:\s*if\s*isValidId\(productId\)\s*;/);
     assert.doesNotMatch(productsBlock, /allow list:\s*if\s*true\s*;/);
   });

@@ -133,6 +133,7 @@ export default function App() {
   const [reusableBlocksDoc, setReusableBlocksDoc] = useState<ReusableBlockTemplate[]>([]);
 
   const [ownerStreamsReady, setOwnerStreamsReady] = useState(false);
+  const [publicProductsReady, setPublicProductsReady] = useState(false);
   const migratedForSiteRef = useRef<string | null>(null);
 
   // Real History API URL navigation (pathname + search)
@@ -218,6 +219,7 @@ export default function App() {
             where('active', '==', true),
           );
 
+    setPublicProductsReady(false);
     const unsubPublicProducts = onSnapshot(
       publicProductsQuery,
       (snap) => {
@@ -228,6 +230,7 @@ export default function App() {
           }))
           .filter((p) => matchesSite(p.siteId, activeSiteId));
         setPublicProductsDoc(list);
+        setPublicProductsReady(true);
       },
       (error) =>
         handleFirestoreError(error, OperationType.LIST, 'public_products'),
@@ -470,7 +473,6 @@ export default function App() {
     markReady();
 
     const unsubs: Array<() => void> = [];
-    const useSiteFilter = activeSiteId !== 'main' || !isAdminEmail;
 
     if (canManageProducts) {
       const productsQuery =
@@ -614,10 +616,10 @@ export default function App() {
     }
 
     if (canManageThemes) {
-      const themesQuery =
-        useSiteFilter || activeSiteId !== 'main'
-          ? query(collection(db, 'themes'), where('siteId', '==', activeSiteId))
-          : collection(db, 'themes');
+      const themesQuery = query(
+        collection(db, 'themes'),
+        where('siteId', '==', activeSiteId),
+      );
       unsubs.push(
         onSnapshot(
           themesQuery,
@@ -636,10 +638,10 @@ export default function App() {
     }
 
     if (canManageMedia) {
-      const mediaQuery =
-        useSiteFilter || activeSiteId !== 'main'
-          ? query(collection(db, 'media_assets'), where('siteId', '==', activeSiteId))
-          : collection(db, 'media_assets');
+      const mediaQuery = query(
+        collection(db, 'media_assets'),
+        where('siteId', '==', activeSiteId),
+      );
       unsubs.push(
         onSnapshot(
           mediaQuery,
@@ -658,10 +660,10 @@ export default function App() {
     }
 
     if (canManagePages) {
-      const reusableQuery =
-        useSiteFilter || activeSiteId !== 'main'
-          ? query(collection(db, 'reusable_blocks'), where('siteId', '==', activeSiteId))
-          : collection(db, 'reusable_blocks');
+      const reusableQuery = query(
+        collection(db, 'reusable_blocks'),
+        where('siteId', '==', activeSiteId),
+      );
       unsubs.push(
         onSnapshot(
           reusableQuery,
@@ -725,6 +727,7 @@ export default function App() {
   useEffect(() => {
     if (
       !ownerStreamsReady ||
+      !publicProductsReady ||
       !user ||
       !user.emailVerified ||
       !isPersistedStore ||
@@ -753,6 +756,7 @@ export default function App() {
     });
   }, [
     ownerStreamsReady,
+    publicProductsReady,
     user,
     isPersistedStore,
     boutiqueDoc,
