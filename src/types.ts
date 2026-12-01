@@ -65,6 +65,10 @@ export interface BlockLayout {
   padding?: 'compact' | 'normal' | 'spacious';
   align?: 'left' | 'center';
   tone?: 'default' | 'surface' | 'accent';
+  hiddenOnMobile?: boolean;
+  hiddenOnDesktop?: boolean;
+  customId?: string;
+  customClass?: string;
 }
 
 export interface BlockSettings {

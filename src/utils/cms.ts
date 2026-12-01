@@ -325,6 +325,18 @@ export function sanitizeBlockSettings(
     if (l.tone === 'default' || l.tone === 'surface' || l.tone === 'accent') {
       layoutClean.tone = l.tone;
     }
+    if (typeof l.hiddenOnMobile === 'boolean') {
+      layoutClean.hiddenOnMobile = l.hiddenOnMobile;
+    }
+    if (typeof l.hiddenOnDesktop === 'boolean') {
+      layoutClean.hiddenOnDesktop = l.hiddenOnDesktop;
+    }
+    if (typeof l.customId === 'string' && l.customId.trim()) {
+      layoutClean.customId = l.customId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+    }
+    if (typeof l.customClass === 'string' && l.customClass.trim()) {
+      layoutClean.customClass = l.customClass.trim().replace(/[^a-zA-Z0-9 _-]/g, '').slice(0, 80);
+    }
     if (Object.keys(layoutClean).length > 0) {
       clean.layout = layoutClean;
     }

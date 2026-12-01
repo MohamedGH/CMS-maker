@@ -77,6 +77,22 @@ function getMinHeightClass(minHeight?: BlockLayout['minHeight']): string {
   return '';
 }
 
+function getBlockWrapperClasses(
+  layout?: BlockLayout,
+  colSpanClass = '',
+  sectionPadClass = '',
+  minHeightClass = '',
+): string {
+  const visibility = [
+    layout?.hiddenOnMobile ? 'max-md:hidden' : '',
+    layout?.hiddenOnDesktop ? 'md:hidden' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const custom = layout?.customClass || '';
+  return `${colSpanClass} ${sectionPadClass} ${minHeightClass} ${visibility} ${custom} min-w-0 w-full`.trim();
+}
+
 function getGridColsClass(
   columns?: 1 | 2 | 3,
   colSpan?: BlockLayout['colSpan'],
@@ -262,12 +278,21 @@ export function PageRenderer({
           const isAccentTone = layout?.tone === 'accent';
           const isFullWidth = colSpan === 12;
 
+          const wrapperClasses = getBlockWrapperClasses(
+            layout,
+            colSpanClass,
+            sectionPadClass,
+            minHeightClass,
+          );
+          const blockIdAttr = layout?.customId || undefined;
+
           switch (block.type) {
             case 'hero':
               return (
                 <section
                   key={block.id}
-                  className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full flex flex-col justify-center`}
+                  id={blockIdAttr}
+                  className={`${wrapperClasses} flex flex-col justify-center`}
                 >
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 items-stretch min-w-0 h-full">
                     <div
@@ -362,7 +387,8 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full flex flex-col`}
+                id={blockIdAttr}
+                className={`${wrapperClasses} flex flex-col`}
               >
                 <div
                   style={toneStyle}
@@ -406,7 +432,8 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full flex flex-col`}
+                id={blockIdAttr}
+                className={`${wrapperClasses} flex flex-col`}
               >
                 <div className="space-y-3 min-w-0 h-full flex flex-col justify-center">
                   {block.title && (
@@ -441,7 +468,8 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full`}
+                id={blockIdAttr}
+                className={wrapperClasses}
               >
                 <div
                   style={toneStyle}
@@ -475,7 +503,8 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} space-y-6 min-w-0 w-full`}
+                id={blockIdAttr}
+                className={`${wrapperClasses} space-y-6`}
               >
                 {(block.title || block.subtitle) && (
                   <div className="text-center space-y-1 min-w-0">
@@ -545,8 +574,8 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                id="collection"
-                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full`}
+                id={blockIdAttr || 'collection'}
+                className={wrapperClasses}
               >
                 <div
                   className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b min-w-0"
