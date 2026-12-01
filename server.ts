@@ -4,6 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { createContactRouter } from './src/lib/contactService.ts';
 import { createCommerceRouter } from './src/lib/commerceService.ts';
+import { createPageGeneratorRouter } from './src/lib/pageGeneratorService.ts';
 import { fetchPublishedPagesAllSites } from './src/lib/firestorePublicRest.ts';
 import { buildXmlSitemap } from './src/utils/seo.ts';
 
@@ -20,6 +21,7 @@ async function startServer() {
 
   app.use('/api/contact', createContactRouter());
   app.use('/api/checkout', createCommerceRouter());
+  app.use('/api/pages', createPageGeneratorRouter());
 
   app.use('/api/*', (_req, res) => {
     res.status(404).json({ ok: false, error: 'Route API introuvable.' });

@@ -60,6 +60,8 @@ export interface BlockItem {
 
 export interface BlockLayout {
   columns?: 1 | 2 | 3;
+  colSpan?: 12 | 8 | 6 | 4;
+  minHeight?: 'auto' | 'compact' | 'medium' | 'tall';
   padding?: 'compact' | 'normal' | 'spacious';
   align?: 'left' | 'center';
   tone?: 'default' | 'surface' | 'accent';

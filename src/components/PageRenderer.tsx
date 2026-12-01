@@ -35,6 +35,7 @@ interface PageRendererProps {
   pageSlug?: string;
   onlineOrderingEnabled?: boolean;
   stockBadgesEnabled?: boolean;
+  embedded?: boolean;
   onNavigatePath?: (path: string) => void;
   onAddToCart?: (product: StorefrontProduct) => void;
   onSelectProduct?: (product: StorefrontProduct) => void;
@@ -46,20 +47,42 @@ interface PageRendererProps {
   }) => Promise<void>;
 }
 
-function getLayoutSectionClass(layout?: BlockLayout): string {
-  const paddingClass =
-    layout?.padding === 'compact'
-      ? 'py-3'
+function getLayoutSectionClass(layout?: BlockLayout, embedded = false): string {
+  const paddingClass = embedded
+    ? layout?.padding === 'compact'
+      ? 'py-2'
       : layout?.padding === 'spacious'
-        ? 'py-12'
-        : 'py-7';
+        ? 'py-6'
+        : 'py-3'
+    : layout?.padding === 'compact'
+      ? 'py-2'
+      : layout?.padding === 'spacious'
+        ? 'py-8'
+        : 'py-4';
   const alignClass = layout?.align === 'center' ? 'text-center' : '';
   return `${paddingClass} ${alignClass}`.trim();
 }
 
-function getGridColsClass(columns?: 1 | 2 | 3): string {
-  if (columns === 1) return 'grid-cols-1';
-  if (columns === 2) return 'grid-cols-1 md:grid-cols-2';
+function getColSpanClass(colSpan?: BlockLayout['colSpan']): string {
+  if (colSpan === 4) return 'lg:col-span-4';
+  if (colSpan === 6) return 'lg:col-span-6';
+  if (colSpan === 8) return 'lg:col-span-8';
+  return 'lg:col-span-12';
+}
+
+function getMinHeightClass(minHeight?: BlockLayout['minHeight']): string {
+  if (minHeight === 'compact') return 'min-h-[180px]';
+  if (minHeight === 'medium') return 'min-h-[300px]';
+  if (minHeight === 'tall') return 'min-h-[420px]';
+  return '';
+}
+
+function getGridColsClass(
+  columns?: 1 | 2 | 3,
+  colSpan?: BlockLayout['colSpan'],
+): string {
+  if (colSpan === 4 || columns === 1) return 'grid-cols-1';
+  if (colSpan === 6 || columns === 2) return 'grid-cols-1 md:grid-cols-2';
   return 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
 }
 
@@ -95,6 +118,7 @@ export function PageRenderer({
   pageSlug,
   onlineOrderingEnabled = true,
   stockBadgesEnabled = true,
+  embedded = false,
   onNavigatePath,
   onAddToCart,
   onSelectProduct,
@@ -214,30 +238,42 @@ export function PageRenderer({
     maxWidth: 'var(--cms-container, 1280px)',
   };
 
-  return (
-    <div className="space-y-8 sm:space-y-12 pb-12 sm:pb-16 min-w-0 w-full overflow-x-hidden">
-      {blocks.map((block) => {
-        const safeBtnUrl = sanitizeSafeUrl(block.buttonUrl, '#collection');
-        const safeImgUrl = isSafeUrl(block.imageUrl) ? block.imageUrl : '';
-        const layout = block.settings?.layout;
-        const sectionPadClass = getLayoutSectionClass(layout);
-        const gridColsClass = getGridColsClass(layout?.columns);
-        const toneStyle = getSurfaceToneStyle(layout);
-        const isAccentTone = layout?.tone === 'accent';
+  const wrapperClass = embedded
+    ? 'w-full min-w-0 overflow-x-hidden'
+    : 'mx-auto px-4 sm:px-6 pb-12 sm:pb-16 min-w-0 w-full overflow-x-hidden';
 
-        switch (block.type) {
-          case 'hero':
-            return (
-              <section
-                key={block.id}
-                style={containerStyle}
-                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
-              >
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 items-stretch min-w-0">
-                  <div
-                    style={toneStyle}
-                    className="lg:col-span-6 min-w-0 flex flex-col justify-between border p-5 sm:p-8 lg:p-12"
-                  >
+  const gridContainerClass = embedded
+    ? 'w-full min-w-0'
+    : 'grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-stretch min-w-0';
+
+  return (
+    <div style={embedded ? undefined : containerStyle} className={wrapperClass}>
+      <div className={gridContainerClass}>
+        {blocks.map((block) => {
+          const safeBtnUrl = sanitizeSafeUrl(block.buttonUrl, '#collection');
+          const safeImgUrl = isSafeUrl(block.imageUrl) ? block.imageUrl : '';
+          const layout = block.settings?.layout;
+          const colSpan = layout?.colSpan ?? 12;
+          const colSpanClass = embedded ? '' : getColSpanClass(colSpan);
+          const minHeightClass = getMinHeightClass(layout?.minHeight);
+          const sectionPadClass = getLayoutSectionClass(layout, embedded);
+          const gridColsClass = getGridColsClass(layout?.columns, colSpan);
+          const toneStyle = getSurfaceToneStyle(layout);
+          const isAccentTone = layout?.tone === 'accent';
+          const isFullWidth = colSpan === 12;
+
+          switch (block.type) {
+            case 'hero':
+              return (
+                <section
+                  key={block.id}
+                  className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full flex flex-col justify-center`}
+                >
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 items-stretch min-w-0 h-full">
+                    <div
+                      style={toneStyle}
+                      className="lg:col-span-6 min-w-0 flex flex-col justify-between border p-5 sm:p-8 lg:p-10"
+                    >
                     <div className="space-y-5">
                       {block.subtitle && (
                         <p
@@ -326,11 +362,11 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`max-w-[900px] mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full flex flex-col`}
               >
                 <div
                   style={toneStyle}
-                  className="border p-5 sm:p-8 lg:p-10 space-y-4 min-w-0 break-words"
+                  className={`${isFullWidth ? 'max-w-[900px] mx-auto w-full' : 'w-full h-full'} border p-5 sm:p-8 lg:p-10 space-y-4 min-w-0 break-words flex flex-col justify-center`}
                 >
                   {block.title && (
                     <h2
@@ -370,10 +406,9 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                style={containerStyle}
-                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full flex flex-col`}
               >
-                <div className="space-y-3 min-w-0">
+                <div className="space-y-3 min-w-0 h-full flex flex-col justify-center">
                   {block.title && (
                     <h2
                       className="text-xl sm:text-2xl font-semibold text-center break-words"
@@ -383,7 +418,7 @@ export function PageRenderer({
                     </h2>
                   )}
                   <div
-                    className="aspect-[16/9] w-full max-h-[500px] overflow-hidden border bg-[#F1F0EC]"
+                    className="aspect-[16/9] w-full max-h-[500px] overflow-hidden border bg-[#F1F0EC] flex-1"
                     style={{
                       borderColor: 'var(--cms-border, #E6E4DE)',
                       borderRadius: 'var(--cms-radius, 0.75rem)',
@@ -406,9 +441,12 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`max-w-[960px] mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full`}
               >
-                <div style={toneStyle} className="border p-4 sm:p-6 lg:p-8 space-y-4 min-w-0">
+                <div
+                  style={toneStyle}
+                  className={`${isFullWidth ? 'max-w-[960px] mx-auto w-full' : 'w-full h-full'} border p-4 sm:p-6 lg:p-8 space-y-4 min-w-0`}
+                >
                   {block.title && (
                     <h2
                       className="text-xl sm:text-2xl font-semibold break-words"
@@ -437,8 +475,7 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                style={containerStyle}
-                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} space-y-6 min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} space-y-6 min-w-0 w-full`}
               >
                 {(block.title || block.subtitle) && (
                   <div className="text-center space-y-1 min-w-0">
@@ -509,8 +546,7 @@ export function PageRenderer({
               <section
                 key={block.id}
                 id="collection"
-                style={containerStyle}
-                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full`}
               >
                 <div
                   className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b min-w-0"
@@ -670,8 +706,7 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                style={containerStyle}
-                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} space-y-6 min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} space-y-6 min-w-0 w-full`}
               >
                 <div className="text-center space-y-1 min-w-0">
                   <h2
@@ -712,10 +747,9 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                style={containerStyle}
-                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full`}
               >
-                <div style={toneStyle} className="border p-5 sm:p-8 lg:p-10 space-y-6 sm:space-y-8 min-w-0">
+                <div style={toneStyle} className="border p-5 sm:p-8 lg:p-10 space-y-6 sm:space-y-8 min-w-0 h-full">
                   <div className="text-center max-w-xl mx-auto space-y-2 min-w-0">
                     <h2
                       className="text-2xl sm:text-3xl font-semibold break-words"
@@ -773,9 +807,12 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`max-w-[900px] mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full`}
               >
-                <div style={toneStyle} className="border p-5 sm:p-8 lg:p-10 space-y-6 min-w-0">
+                <div
+                  style={toneStyle}
+                  className={`${isFullWidth ? 'max-w-[900px] mx-auto w-full' : 'w-full h-full'} border p-5 sm:p-8 lg:p-10 space-y-6 min-w-0`}
+                >
                   <h2
                     className="text-2xl sm:text-3xl font-semibold text-center break-words"
                     style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
@@ -819,9 +856,12 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`max-w-[900px] mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full`}
               >
-                <div style={toneStyle} className="border p-5 sm:p-8 lg:p-10 space-y-6 min-w-0">
+                <div
+                  style={toneStyle}
+                  className={`${isFullWidth ? 'max-w-[900px] mx-auto w-full' : 'w-full h-full'} border p-5 sm:p-8 lg:p-10 space-y-6 min-w-0 flex flex-col justify-center`}
+                >
                   <h2
                     className="text-xl sm:text-2xl font-semibold text-center break-words"
                     style={{ fontFamily: 'var(--cms-font-display, Georgia, serif)' }}
@@ -837,7 +877,7 @@ export function PageRenderer({
                     </p>
                   ) : (
                     <div
-                      className="max-w-md mx-auto divide-y min-w-0"
+                      className="max-w-md w-full mx-auto divide-y min-w-0"
                       style={{ borderColor: 'var(--cms-border, #E6E4DE)' }}
                     >
                       {(block.items || []).map((hr) => (
@@ -867,9 +907,12 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`max-w-[900px] mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full`}
               >
-                <div style={toneStyle} className="border p-5 sm:p-8 space-y-3 min-w-0 break-words">
+                <div
+                  style={toneStyle}
+                  className={`${isFullWidth ? 'max-w-[900px] mx-auto w-full' : 'w-full h-full'} border p-5 sm:p-8 space-y-3 min-w-0 break-words flex flex-col justify-center`}
+                >
                   <div
                     className="flex items-center gap-2 min-w-0"
                     style={{ color: 'var(--cms-accent, #1B4332)' }}
@@ -896,8 +939,7 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                style={containerStyle}
-                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} space-y-6 min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} space-y-6 min-w-0 w-full`}
               >
                 <div className="space-y-1 min-w-0">
                   <h2
@@ -946,9 +988,12 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                className={`max-w-[800px] mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full`}
               >
-                <div style={toneStyle} className="border p-5 sm:p-8 lg:p-10 space-y-6 text-left min-w-0">
+                <div
+                  style={toneStyle}
+                  className={`${isFullWidth ? 'max-w-[800px] mx-auto w-full' : 'w-full h-full'} border p-5 sm:p-8 lg:p-10 space-y-6 text-left min-w-0`}
+                >
                   <div className="text-center space-y-2 min-w-0">
                     <h2
                       className="text-2xl sm:text-3xl font-semibold break-words"
@@ -1061,8 +1106,7 @@ export function PageRenderer({
             return (
               <section
                 key={block.id}
-                style={containerStyle}
-                className={`mx-auto px-4 sm:px-6 ${sectionPadClass} min-w-0`}
+                className={`${colSpanClass} ${sectionPadClass} ${minHeightClass} min-w-0 w-full`}
               >
                 <div
                   style={{
@@ -1070,7 +1114,7 @@ export function PageRenderer({
                     color: 'var(--cms-accent-fg, #FFFFFF)',
                     borderRadius: 'var(--cms-radius, 1rem)',
                   }}
-                  className="p-6 sm:p-8 lg:p-12 text-center space-y-6 min-w-0"
+                  className="p-6 sm:p-8 lg:p-12 text-center space-y-6 min-w-0 h-full flex flex-col items-center justify-center"
                 >
                   <h2
                     className="text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight break-words"
@@ -1099,7 +1143,7 @@ export function PageRenderer({
 
           default:
             return (
-              <div key={block.id} style={containerStyle} className="mx-auto px-4 sm:px-6 py-4 min-w-0">
+              <div key={block.id} className={`${colSpanClass} py-4 min-w-0 w-full`}>
                 <div style={toneStyle} className="p-4 border text-xs break-words">
                   Section [{block.type}] : {block.title || 'Sans titre'}
                 </div>
@@ -1107,6 +1151,7 @@ export function PageRenderer({
             );
         }
       })}
+      </div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -19,6 +19,7 @@ import {
   Tablet,
   Trash2,
   Undo2,
+  Wand2,
   X,
 } from 'lucide-react';
 import type {
@@ -53,6 +54,7 @@ import {
 } from '../utils/themes';
 import { PageRenderer } from './PageRenderer';
 import { MediaPickerModal } from './MediaLibrary';
+import { InteractivePageGeneratorModal } from './InteractivePageGeneratorModal';
 
 interface VisualPageEditorProps {
   siteId: string;
@@ -288,6 +290,13 @@ export function VisualPageEditor({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [generatorOpen, setGeneratorOpen] = useState(false);
+  const [quickInsertIndex, setQuickInsertIndex] = useState<number | null>(null);
+  const [resizingBlock, setResizingBlock] = useState<{
+    blockId: string;
+    currentSpan: 4 | 6 | 8 | 12;
+  } | null>(null);
+  const canvasGridRef = useRef<HTMLDivElement | null>(null);
 
   const activePage = useMemo(
     () => sortedPages.find((p) => p.id === activePageId) || sortedPages[0],
@@ -312,6 +321,8 @@ export function VisualPageEditor({
     setRedoStack([]);
     setConfirmDeleteId(null);
     setErrorMsg(null);
+    setQuickInsertIndex(null);
+    setResizingBlock(null);
   }, [activePage?.id]);
 
   useEffect(() => {
@@ -425,7 +436,11 @@ export function VisualPageEditor({
       };
       insertBlockAt(cloned, dropIdx);
     } else if (dragState.kind === 'reorder') {
-      moveBlock(dragState.index, dropIdx);
+      const adjustedTarget =
+        dragState.index < dropIdx && dropIdx < blocksDraft.length
+          ? dropIdx + 1
+          : dropIdx;
+      moveBlock(dragState.index, adjustedTarget);
     }
     setDragState(null);
   };
@@ -452,6 +467,64 @@ export function VisualPageEditor({
         },
       },
     });
+  };
+
+  const updateBlockColSpan = (blockId: string, colSpan: 4 | 6 | 8 | 12) => {
+    commitBlocks((prev) =>
+      prev.map((b) =>
+        b.id === blockId
+          ? {
+              ...b,
+              settings: {
+                ...b.settings,
+                layout: {
+                  ...b.settings?.layout,
+                  colSpan,
+                },
+              },
+            }
+          : b,
+      ),
+    );
+  };
+
+  const startHorizontalResize = (
+    e: React.PointerEvent,
+    blockId: string,
+    initialSpan: 4 | 6 | 8 | 12,
+  ) => {
+    if (!canEdit || viewport === 'mobile') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const containerWidth = canvasGridRef.current?.clientWidth || 720;
+    const startX = e.clientX;
+    let latestSpan: 4 | 6 | 8 | 12 = initialSpan;
+    setSelectedBlockId(blockId);
+    setResizingBlock({ blockId, currentSpan: initialSpan });
+
+    const onMove = (ev: PointerEvent) => {
+      const deltaX = ev.clientX - startX;
+      const deltaCols = (deltaX / Math.max(240, containerWidth)) * 12;
+      const raw = initialSpan + deltaCols;
+      const snapped: 4 | 6 | 8 | 12 =
+        raw <= 5 ? 4 : raw <= 7 ? 6 : raw <= 10 ? 8 : 12;
+      if (snapped !== latestSpan) {
+        latestSpan = snapped;
+        setResizingBlock({ blockId, currentSpan: snapped });
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setResizingBlock(null);
+      if (latestSpan !== initialSpan) {
+        updateBlockColSpan(blockId, latestSpan);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
 
   const handleSaveCurrent = async () => {
@@ -496,32 +569,62 @@ export function VisualPageEditor({
     }
   };
 
-  const handleCreateDraft = async () => {
+  const handleCreateGeneratedPage = async (draft: {
+    title: string;
+    slug: string;
+    seoTitle: string;
+    seoDescription: string;
+    blocks: PageBlock[];
+  }) => {
     const newId = `page_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const uniqueSlug = makeUniqueSlug(sortedPages, 'nouvelle-page', undefined, siteId);
-    const maxOrder = sortedPages.reduce((m, p) => Math.max(m, Number(p.order) || 0), 0);
+    const uniqueSlug = makeUniqueSlug(
+      sortedPages,
+      draft.slug || draft.title,
+      undefined,
+      siteId,
+    );
+    const maxOrder = sortedPages.reduce(
+      (m, p) => Math.max(m, Number(p.order) || 0),
+      0,
+    );
     setBusy('create-page');
     try {
       await onSavePage(
         {
           siteId,
-          title: 'Nouvelle Page (Brouillon)',
+          title: sanitizeText(draft.title, 100) || 'Nouvelle Page',
           slug: uniqueSlug,
           isHomepage: false,
           published: false,
           order: Math.min(1000, maxOrder + 1),
           isDemo: false,
-          blocks: [buildNewBlock('hero', activeShopType)],
+          blocks: draft.blocks,
+          ...(draft.seoTitle ? { seoTitle: draft.seoTitle.slice(0, 160) } : {}),
+          ...(draft.seoDescription
+            ? { seoDescription: draft.seoDescription.slice(0, 320) }
+            : {}),
         },
         newId,
       );
       setActivePageId(newId);
-      onFeedback('Nouvelle page créée en brouillon.');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Création impossible.');
+      onFeedback(`Page « ${draft.title} » créée en brouillon.`);
     } finally {
       setBusy(null);
     }
+  };
+
+  const handleApplyGeneratedToCurrent = (draft: {
+    title: string;
+    seoTitle: string;
+    seoDescription: string;
+    blocks: PageBlock[];
+  }) => {
+    commitBlocks(() => draft.blocks);
+    setTitleDraft(draft.title);
+    if (draft.seoTitle) setSeoTitleDraft(draft.seoTitle);
+    if (draft.seoDescription) setSeoDescDraft(draft.seoDescription);
+    setSelectedBlockId(draft.blocks[0]?.id || null);
+    onFeedback('Proposition appliquée au brouillon courant. Cliquez sur Enregistrer pour conserver.');
   };
 
   const handleSaveMenusClick = async () => {
@@ -630,11 +733,11 @@ export function VisualPageEditor({
                 <button
                   type="button"
                   disabled={busy !== null}
-                  onClick={() => void handleCreateDraft()}
-                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] cursor-pointer whitespace-nowrap"
+                  onClick={() => setGeneratorOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[#18181B] text-white rounded-lg hover:bg-[#27272A] cursor-pointer whitespace-nowrap"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  Nouvelle page
+                  <Wand2 className="w-3.5 h-3.5" />
+                  Générer une page
                 </button>
               </>
             )}
@@ -1157,46 +1260,66 @@ export function VisualPageEditor({
                   e.preventDefault();
                   handleDropAt(0);
                 }}
-                className={`m-6 p-12 border-2 border-dashed rounded-xl text-center text-xs ${
+                className={`m-4 sm:m-6 p-8 sm:p-12 border-2 border-dashed rounded-xl text-center text-xs space-y-4 ${
                   hoverDropIndex === 0
                     ? 'border-[#1B4332] bg-[#1B4332]/10 text-[#1B4332]'
                     : 'border-[#E6E4DE] text-[#71717A]'
                 }`}
               >
-                Glissez un bloc depuis la colonne de gauche pour construire cette page.
+                <p>
+                  Glissez un bloc depuis la colonne de gauche ou démarrez avec le générateur interactif.
+                </p>
+                {canEdit && (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setGeneratorOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#1B4332] text-white rounded-lg hover:bg-[#143326] cursor-pointer"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      Ouvrir le générateur interactif
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        insertBlockAt(buildNewBlock('hero', activeShopType), 0)
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium bg-white border border-[#E6E4DE] text-[#18181B] rounded-lg hover:bg-[#FAF9F6] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Ajouter un Hero
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="p-3 space-y-2">
+              <div
+                ref={canvasGridRef}
+                className={`p-3 grid gap-3 items-stretch min-w-0 ${
+                  viewport === 'mobile' ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-12'
+                }`}
+              >
                 {blocksDraft.map((blk, idx) => {
                   const isSelected = blk.id === selectedBlockId;
+                  const effectiveSpan =
+                    resizingBlock?.blockId === blk.id
+                      ? resizingBlock.currentSpan
+                      : (blk.settings?.layout?.colSpan ?? 12);
+                  const colSpanClass =
+                    viewport === 'mobile'
+                      ? 'col-span-1'
+                      : effectiveSpan === 4
+                        ? 'col-span-1 md:col-span-4'
+                        : effectiveSpan === 6
+                          ? 'col-span-1 md:col-span-6'
+                          : effectiveSpan === 8
+                            ? 'col-span-1 md:col-span-8'
+                            : 'col-span-1 md:col-span-12';
+
                   return (
                     <React.Fragment key={blk.id}>
-                      {/* Dropzone BEFORE block */}
-                      {canEdit && (
-                        <div
-                          onDragOver={(e) => {
-                            e.preventDefault();
-                            setHoverDropIndex(idx);
-                          }}
-                          onDragLeave={() => setHoverDropIndex(null)}
-                          onDrop={(e) => {
-                            e.preventDefault();
-                            handleDropAt(idx);
-                          }}
-                          className={`transition-all rounded ${
-                            hoverDropIndex === idx
-                              ? 'h-8 border-2 border-dashed border-[#1B4332] bg-[#1B4332]/10 flex items-center justify-center text-[11px] font-semibold text-[#1B4332]'
-                              : dragState
-                                ? 'h-4 border border-dashed border-[#D1CFC7]'
-                                : 'h-1'
-                          }`}
-                        >
-                          {hoverDropIndex === idx && 'Déposer le bloc ici'}
-                        </div>
-                      )}
-
                       <div
-                        draggable={canEdit}
+                        draggable={canEdit && !resizingBlock}
                         onDragStart={() =>
                           setDragState({ kind: 'reorder', index: idx })
                         }
@@ -1204,16 +1327,31 @@ export function VisualPageEditor({
                           setDragState(null);
                           setHoverDropIndex(null);
                         }}
+                        onDragOver={(e) => {
+                          if (!canEdit) return;
+                          e.preventDefault();
+                          setHoverDropIndex(idx);
+                        }}
+                        onDragLeave={() => {
+                          if (hoverDropIndex === idx) setHoverDropIndex(null);
+                        }}
+                        onDrop={(e) => {
+                          if (!canEdit) return;
+                          e.preventDefault();
+                          handleDropAt(idx);
+                        }}
                         onClick={() => setSelectedBlockId(blk.id)}
-                        className={`relative rounded-xl transition-all border ${
-                          isSelected
-                            ? 'border-[#1B4332] ring-2 ring-[#1B4332]/20'
-                            : 'border-transparent hover:border-[#D4D2CA]'
+                        className={`relative rounded-xl transition-all border min-w-0 flex flex-col ${colSpanClass} ${
+                          hoverDropIndex === idx
+                            ? 'border-[#1B4332] ring-2 ring-[#1B4332]/40 bg-[#1B4332]/5'
+                            : isSelected
+                              ? 'border-[#1B4332] ring-2 ring-[#1B4332]/20'
+                              : 'border-[#E6E4DE]/80 hover:border-[#D4D2CA]'
                         }`}
                       >
                         {/* Block Floating Controls */}
-                        <div className="px-2.5 sm:px-3 py-1.5 bg-white/95 border-b border-[#E6E4DE] rounded-t-xl flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-[11px] min-w-0">
-                          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                        <div className="px-2.5 py-1.5 bg-white/95 border-b border-[#E6E4DE] rounded-t-xl flex flex-wrap items-center justify-between gap-1.5 text-[11px] min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
                             <GripVertical className="w-3.5 h-3.5 text-[#71717A] cursor-grab shrink-0" />
                             <span className="font-mono font-semibold text-[#1B4332] shrink-0">
                               {blk.type}
@@ -1223,7 +1361,48 @@ export function VisualPageEditor({
                             </span>
                           </div>
                           {canEdit && (
-                            <div className="flex items-center gap-1 shrink-0">
+                            <div className="flex flex-wrap items-center gap-1 shrink-0">
+                              {viewport !== 'mobile' && (
+                                <div className="inline-flex items-center bg-[#FAF9F6] border border-[#E6E4DE] rounded p-0.5 mr-0.5">
+                                  {([4, 6, 8, 12] as const).map((span) => (
+                                    <button
+                                      key={span}
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        updateBlockColSpan(blk.id, span);
+                                      }}
+                                      title={`Largeur ${span}/12 colonnes`}
+                                      className={`px-1 py-0.5 text-[10px] font-mono rounded cursor-pointer ${
+                                        effectiveSpan === span
+                                          ? 'bg-[#1B4332] text-white'
+                                          : 'text-[#52525B] hover:text-[#18181B]'
+                                      }`}
+                                    >
+                                      {span === 12
+                                        ? '100%'
+                                        : span === 8
+                                          ? '2/3'
+                                          : span === 6
+                                            ? '1/2'
+                                            : '1/3'}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setQuickInsertIndex((prev) =>
+                                    prev === idx + 1 ? null : idx + 1,
+                                  );
+                                }}
+                                className="p-1 hover:bg-[#F1F0EC] rounded cursor-pointer text-[#1B4332]"
+                                title="Insérer un bloc après celui-ci"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
                               <button
                                 type="button"
                                 disabled={idx === 0}
@@ -1286,7 +1465,7 @@ export function VisualPageEditor({
                           )}
                         </div>
 
-                        <div className="pointer-events-none min-w-0 overflow-x-hidden">
+                        <div className="pointer-events-none flex-1 min-w-0 overflow-x-hidden px-1.5">
                           <PageRenderer
                             blocks={[blk]}
                             boutique={boutique}
@@ -1295,14 +1474,110 @@ export function VisualPageEditor({
                             pageSlug={slugDraft}
                             onlineOrderingEnabled={onlineOrderingEnabled}
                             stockBadgesEnabled={stockBadgesEnabled}
+                            embedded
                           />
                         </div>
+
+                        {canEdit && viewport !== 'mobile' && (
+                          <div
+                            role="separator"
+                            aria-orientation="vertical"
+                            title="Glisser pour redimensionner la largeur (1/3, 1/2, 2/3, 100%)"
+                            onPointerDown={(e) =>
+                              startHorizontalResize(
+                                e,
+                                blk.id,
+                                (blk.settings?.layout?.colSpan ?? 12) as 4 | 6 | 8 | 12,
+                              )
+                            }
+                            className="hidden md:flex absolute top-9 bottom-2 right-0 w-2.5 cursor-ew-resize items-center justify-center group z-10"
+                          >
+                            <span
+                              className={`w-1 h-10 rounded-full transition-colors ${
+                                resizingBlock?.blockId === blk.id
+                                  ? 'bg-[#1B4332]'
+                                  : 'bg-[#D4D2CA] group-hover:bg-[#1B4332]'
+                              }`}
+                            />
+                          </div>
+                        )}
                       </div>
+
+                      {canEdit && quickInsertIndex === idx + 1 && (
+                        <div className="col-span-full bg-white border border-[#1B4332]/40 rounded-xl p-3 space-y-2 shadow-sm min-w-0">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold text-[#18181B]">
+                              Insérer un bloc après « {blk.title || blk.type} »
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setQuickInsertIndex(null)}
+                              className="p-1 text-[#71717A] hover:text-[#18181B] cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
+                            {PALETTE_ITEMS.map((item) => (
+                              <button
+                                key={item.type}
+                                type="button"
+                                onClick={() => {
+                                  insertBlockAt(
+                                    buildNewBlock(item.type, activeShopType),
+                                    idx + 1,
+                                  );
+                                  setQuickInsertIndex(null);
+                                }}
+                                className="px-2.5 py-1.5 text-left text-[11px] font-medium bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg hover:border-[#1B4332] hover:text-[#1B4332] truncate cursor-pointer"
+                              >
+                                + {item.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </React.Fragment>
                   );
                 })}
 
-                {/* Dropzone AFTER last block */}
+                {/* Quick-insert panel at end of page */}
+                {canEdit && quickInsertIndex === blocksDraft.length && (
+                  <div className="col-span-full bg-white border border-[#1B4332]/40 rounded-xl p-3 space-y-2 shadow-sm min-w-0">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[#18181B]">
+                        Ajouter un bloc en fin de page
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setQuickInsertIndex(null)}
+                        className="p-1 text-[#71717A] hover:text-[#18181B] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
+                      {PALETTE_ITEMS.map((item) => (
+                        <button
+                          key={item.type}
+                          type="button"
+                          onClick={() => {
+                            insertBlockAt(
+                              buildNewBlock(item.type, activeShopType),
+                              blocksDraft.length,
+                            );
+                            setQuickInsertIndex(null);
+                          }}
+                          className="px-2.5 py-1.5 text-left text-[11px] font-medium bg-[#FAF9F6] border border-[#E6E4DE] rounded-lg hover:border-[#1B4332] hover:text-[#1B4332] truncate cursor-pointer"
+                        >
+                          + {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Interactive Dropzone + Quick Insert bar AFTER last block */}
                 {canEdit && (
                   <div
                     onDragOver={(e) => {
@@ -1314,15 +1589,38 @@ export function VisualPageEditor({
                       e.preventDefault();
                       handleDropAt(blocksDraft.length);
                     }}
-                    className={`transition-all rounded ${
+                    className={`col-span-full transition-all rounded-xl flex flex-wrap items-center justify-center gap-3 px-3 ${
                       hoverDropIndex === blocksDraft.length
-                        ? 'h-10 border-2 border-dashed border-[#1B4332] bg-[#1B4332]/10 flex items-center justify-center text-[11px] font-semibold text-[#1B4332]'
-                        : 'h-6 border border-dashed border-[#D1CFC7]/70 flex items-center justify-center text-[10px] text-[#71717A]'
+                        ? 'py-4 border-2 border-dashed border-[#1B4332] bg-[#1B4332]/10 text-[11px] font-semibold text-[#1B4332]'
+                        : 'py-2.5 border border-dashed border-[#D1CFC7]/80 bg-white/60 text-xs text-[#52525B]'
                     }`}
                   >
-                    {hoverDropIndex === blocksDraft.length
-                      ? 'Déposer ici'
-                      : 'Zone de dépôt en fin de page'}
+                    {hoverDropIndex === blocksDraft.length ? (
+                      <span>Déposer le bloc ici</span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQuickInsertIndex((prev) =>
+                              prev === blocksDraft.length ? null : blocksDraft.length,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-white border border-[#E6E4DE] rounded-md hover:border-[#1B4332] hover:text-[#1B4332] cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          Insérer un bloc ici
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setGeneratorOpen(true)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#1B4332] hover:underline cursor-pointer"
+                        >
+                          <Wand2 className="w-3 h-3" />
+                          Générer une structure complète
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -1454,6 +1752,38 @@ export function VisualPageEditor({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
                     disabled={!canEdit}
+                    aria-label="Largeur du bloc"
+                    value={selectedBlock.settings?.layout?.colSpan ?? 12}
+                    onChange={(e) =>
+                      updateSelectedLayout({
+                        colSpan: Number(e.target.value) as BlockLayout['colSpan'],
+                      })
+                    }
+                    className="w-full min-w-0 px-2 py-1 bg-white border border-[#E6E4DE] rounded"
+                  >
+                    <option value={12}>Largeur 100% (12/12)</option>
+                    <option value={8}>Largeur 2/3 (8/12)</option>
+                    <option value={6}>Largeur 1/2 (6/12)</option>
+                    <option value={4}>Largeur 1/3 (4/12)</option>
+                  </select>
+                  <select
+                    disabled={!canEdit}
+                    aria-label="Hauteur minimale"
+                    value={selectedBlock.settings?.layout?.minHeight ?? 'auto'}
+                    onChange={(e) =>
+                      updateSelectedLayout({
+                        minHeight: e.target.value as BlockLayout['minHeight'],
+                      })
+                    }
+                    className="w-full min-w-0 px-2 py-1 bg-white border border-[#E6E4DE] rounded"
+                  >
+                    <option value="auto">Hauteur auto</option>
+                    <option value="compact">Hauteur compacte</option>
+                    <option value="medium">Hauteur moyenne</option>
+                    <option value="tall">Hauteur haute</option>
+                  </select>
+                  <select
+                    disabled={!canEdit}
                     value={selectedBlock.settings?.layout?.columns ?? 3}
                     onChange={(e) =>
                       updateSelectedLayout({
@@ -1462,9 +1792,9 @@ export function VisualPageEditor({
                     }
                     className="w-full min-w-0 px-2 py-1 bg-white border border-[#E6E4DE] rounded"
                   >
-                    <option value={1}>1 colonne</option>
-                    <option value={2}>2 colonnes</option>
-                    <option value={3}>3 colonnes</option>
+                    <option value={1}>1 colonne interne</option>
+                    <option value={2}>2 colonnes internes</option>
+                    <option value={3}>3 colonnes internes</option>
                   </select>
                   <select
                     disabled={!canEdit}
@@ -1795,6 +2125,24 @@ export function VisualPageEditor({
             });
           }
         }}
+      />
+
+      {/* Interactive Page Generator Modal */}
+      <InteractivePageGeneratorModal
+        open={generatorOpen}
+        onClose={() => setGeneratorOpen(false)}
+        siteId={siteId}
+        activeShopType={activeShopType}
+        boutique={boutique}
+        existingPages={sortedPages}
+        activePage={activePage || null}
+        products={products}
+        reviews={reviews}
+        mediaAssets={mediaAssets}
+        onlineOrderingEnabled={onlineOrderingEnabled}
+        stockBadgesEnabled={stockBadgesEnabled}
+        onCreateNewPage={handleCreateGeneratedPage}
+        onApplyToCurrentPage={handleApplyGeneratedToCurrent}
       />
     </div>
   );

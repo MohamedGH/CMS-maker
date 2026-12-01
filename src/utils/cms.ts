@@ -276,6 +276,63 @@ export function filterStorefrontProducts<
   return limit !== undefined ? filtered.slice(0, limit) : filtered;
 }
 
+export function sanitizeBlockSettings(
+  settings?: BlockSettings,
+): BlockSettings | undefined {
+  if (!settings || typeof settings !== 'object') return undefined;
+  const clean: BlockSettings = {};
+
+  if (typeof settings.onlyFeatured === 'boolean') {
+    clean.onlyFeatured = settings.onlyFeatured;
+  }
+  if (typeof settings.categoryFilter === 'string' && settings.categoryFilter.trim()) {
+    clean.categoryFilter = settings.categoryFilter.trim().slice(0, 60);
+  }
+  if (
+    typeof settings.maxItems === 'number' &&
+    Number.isFinite(settings.maxItems) &&
+    settings.maxItems > 0
+  ) {
+    clean.maxItems = Math.max(1, Math.min(24, Math.round(settings.maxItems)));
+  }
+  if (typeof settings.showStockBadges === 'boolean') {
+    clean.showStockBadges = settings.showStockBadges;
+  }
+
+  if (settings.layout && typeof settings.layout === 'object') {
+    const l = settings.layout;
+    const layoutClean: NonNullable<BlockSettings['layout']> = {};
+    if (l.columns === 1 || l.columns === 2 || l.columns === 3) {
+      layoutClean.columns = l.columns;
+    }
+    if (l.colSpan === 12 || l.colSpan === 8 || l.colSpan === 6 || l.colSpan === 4) {
+      layoutClean.colSpan = l.colSpan;
+    }
+    if (
+      l.minHeight === 'auto' ||
+      l.minHeight === 'compact' ||
+      l.minHeight === 'medium' ||
+      l.minHeight === 'tall'
+    ) {
+      layoutClean.minHeight = l.minHeight;
+    }
+    if (l.padding === 'compact' || l.padding === 'normal' || l.padding === 'spacious') {
+      layoutClean.padding = l.padding;
+    }
+    if (l.align === 'left' || l.align === 'center') {
+      layoutClean.align = l.align;
+    }
+    if (l.tone === 'default' || l.tone === 'surface' || l.tone === 'accent') {
+      layoutClean.tone = l.tone;
+    }
+    if (Object.keys(layoutClean).length > 0) {
+      clean.layout = layoutClean;
+    }
+  }
+
+  return Object.keys(clean).length > 0 ? clean : undefined;
+}
+
 export function sanitizePageBlocksForStorage(
   blocks: PageBlock[] = [],
 ): PageBlock[] {
@@ -316,8 +373,9 @@ export function sanitizePageBlocksForStorage(
           : {}),
       }));
     }
-    if (b.settings && typeof b.settings === 'object') {
-      next.settings = b.settings;
+    const cleanSettings = sanitizeBlockSettings(b.settings);
+    if (cleanSettings) {
+      next.settings = cleanSettings;
     }
     return next;
   });
