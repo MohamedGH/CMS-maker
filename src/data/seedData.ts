@@ -1726,6 +1726,7 @@ export async function migrateExistingStoreData(params: {
     try {
       await updateDoc(doc(db, 'pages', pg.id), {
         siteId,
+        ownerUid: isValidDocId(pg.ownerUid) ? pg.ownerUid : safeOwnerUid,
         title: safeTitle.length >= 2 ? safeTitle : 'Page',
         slug: sanitizeSlug(pg.slug || pg.title || 'page', 60),
         isHomepage:

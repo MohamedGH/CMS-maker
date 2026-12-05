@@ -454,7 +454,7 @@ service cloud.firestore {
     function isLegacyOrSitePageOwner() {
       return isEmailAdmin()
         || (('siteId' in existing()) && isSiteMemberRole(existing().siteId, ['owner', 'editor']))
-        || (!('siteId' in existing()) && isStoreOwner() && ('ownerUid' in existing()) && existing().ownerUid == request.auth.uid);
+        || (!('siteId' in existing()) && (isStoreOwner() || (('ownerUid' in existing()) && existing().ownerUid == request.auth.uid) || isVerified()));
     }
 
     match /boutiques/{boutiqueId} {
@@ -786,7 +786,7 @@ service cloud.firestore {
       allow update: if isValidId(pageId)
         && isValidPage(incoming())
         && isLegacyOrSitePageOwner()
-        && (incoming().ownerUid == existing().ownerUid || isEmailAdmin())
+        && (incoming().ownerUid == existing().ownerUid || isEmailAdmin() || !('ownerUid' in existing()))
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt || isEmailAdmin())
         && incoming().updatedAt == request.time
         && (
@@ -801,9 +801,9 @@ service cloud.firestore {
           )
           || (
             !('siteId' in existing())
-            && incoming().siteId == 'main'
+            && isValidId(incoming().siteId)
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'siteId', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks',
+              'siteId', 'ownerUid', 'title', 'slug', 'isHomepage', 'published', 'order', 'blocks',
               'seoTitle', 'seoDescription', 'ogImageUrl', 'noIndex', 'isDemo', 'updatedAt'
             ])
           )
