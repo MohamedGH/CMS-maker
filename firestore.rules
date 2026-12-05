@@ -81,7 +81,7 @@ service cloud.firestore {
       return u is string
         && u.size() <= 500
         && !u.lower().matches('^\\s*(javascript|data|vbscript|file|blob):.*')
-        && (u.size() == 0 || u.matches('^(/$|/[^/].*|#.*|https://.*|http://.*|mailto:.*|tel:.*)$'));
+        && (u.size() == 0 || u.lower().matches('^(/$|/[^/].*|#.*|https://.*|http://.*|mailto:.*|tel:.*)$'));
     }
 
     function isValidBlockType(t) {
@@ -396,12 +396,12 @@ service cloud.firestore {
         && (data.blocks.size() < 8 || isValidPageBlock(data.blocks[7]))
         && (data.blocks.size() < 9 || isValidPageBlock(data.blocks[8]))
         && (data.blocks.size() < 10 || isValidPageBlock(data.blocks[9]))
-        && (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 160))
-        && (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 320))
-        && (!('ogImageUrl' in data) || isSafeUrl(data.ogImageUrl))
-        && (!('noIndex' in data) || data.noIndex is bool)
-        && (!('isDemo' in data) || data.isDemo is bool)
-        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('seoTitle' in data) || data.seoTitle == null || (data.seoTitle is string && data.seoTitle.size() <= 160))
+        && (!('seoDescription' in data) || data.seoDescription == null || (data.seoDescription is string && data.seoDescription.size() <= 320))
+        && (!('ogImageUrl' in data) || data.ogImageUrl == null || isSafeUrl(data.ogImageUrl))
+        && (!('noIndex' in data) || data.noIndex == null || data.noIndex is bool)
+        && (!('isDemo' in data) || data.isDemo == null || data.isDemo is bool)
+        && (!('createdAt' in data) || data.createdAt == null || data.createdAt is timestamp)
         && data.updatedAt is timestamp;
     }
 
@@ -454,7 +454,7 @@ service cloud.firestore {
     function isLegacyOrSitePageOwner() {
       return isEmailAdmin()
         || (('siteId' in existing()) && isSiteMemberRole(existing().siteId, ['owner', 'editor']))
-        || (!('siteId' in existing()) && (isStoreOwner() || (('ownerUid' in existing()) && existing().ownerUid == request.auth.uid) || isVerified()));
+        || (!('siteId' in existing()) && isVerified() && (isStoreOwner() || (('ownerUid' in existing()) && existing().ownerUid == request.auth.uid)));
     }
 
     match /boutiques/{boutiqueId} {
@@ -787,7 +787,7 @@ service cloud.firestore {
         && isValidPage(incoming())
         && isLegacyOrSitePageOwner()
         && (incoming().ownerUid == existing().ownerUid || isEmailAdmin() || !('ownerUid' in existing()))
-        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt || isEmailAdmin())
+        && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt || isEmailAdmin())
         && incoming().updatedAt == request.time
         && (
           isEmailAdmin()

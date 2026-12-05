@@ -11,6 +11,7 @@ import { db } from '../src/firebase';
 import {
   buildAdminPath,
   buildPagePath,
+  buildSanitizedPagePayload,
   canRolePerform,
   computeStockAvailability,
   filterStorefrontProducts,
@@ -227,6 +228,47 @@ describe('3. Slug Uniqueness, Safe URLs & Block Validation', () => {
       }),
       false,
     );
+  });
+
+  it('builds canonical page payloads without null/undefined fields and enforces min title length', () => {
+    const clean = buildSanitizedPagePayload({
+      ownerUid: 'owner_1',
+      siteId: 'main',
+      title: 'A',
+      slug: 'a-page',
+      isHomepage: true,
+      published: false,
+      order: 2,
+      blocks: [
+        {
+          id: 'blk_1',
+          type: 'imagegallery',
+          items: [{ id: 'i1', title: 'Photo', imageUrl: undefined }],
+        },
+      ],
+      seoTitle: '   ',
+      ogImageUrl: 'javascript:alert(1)',
+      createdAt: 'not-a-timestamp',
+    });
+    assert.equal(clean.title, 'Nouvelle Page');
+    assert.equal('seoTitle' in clean, false);
+    assert.equal('ogImageUrl' in clean, false);
+    assert.equal('createdAt' in clean, false);
+    const items = (clean.blocks as Array<{ items?: Array<Record<string, unknown>> }>)[0].items!;
+    assert.equal('imageUrl' in items[0], false);
+
+    const validTs = { seconds: 1700000000, nanoseconds: 0 };
+    const preserved = buildSanitizedPagePayload({
+      ownerUid: 'owner_1',
+      siteId: 'main',
+      title: 'Notre Atelier',
+      isHomepage: false,
+      published: true,
+      order: 1,
+      blocks: [],
+      createdAt: validTs,
+    });
+    assert.deepEqual(preserved.createdAt, validTs);
   });
 });
 

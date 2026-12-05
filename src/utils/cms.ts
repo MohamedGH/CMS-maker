@@ -374,16 +374,25 @@ export function sanitizePageBlocksForStorage(
       next.buttonUrl = sanitizeSafeUrl(b.buttonUrl, '#collection');
     }
     if (Array.isArray(b.items)) {
-      next.items = b.items.slice(0, 30).map((it, iIdx) => ({
-        ...it,
-        id:
-          it?.id && /^[a-zA-Z0-9_-]{1,128}$/.test(it.id)
-            ? it.id
-            : `it_${Date.now()}_${idx}_${iIdx}`,
-        ...(typeof it?.imageUrl === 'string'
-          ? { imageUrl: sanitizeSafeUrl(it.imageUrl, '') }
-          : {}),
-      }));
+      next.items = b.items.slice(0, 30).map((it, iIdx) => {
+        const cleanItem: Record<string, unknown> = {
+          id:
+            it?.id && /^[a-zA-Z0-9_-]{1,128}$/.test(it.id)
+              ? it.id
+              : `it_${Date.now()}_${idx}_${iIdx}`,
+        };
+        if (typeof it?.title === 'string') cleanItem.title = it.title.slice(0, 160);
+        if (typeof it?.subtitle === 'string') cleanItem.subtitle = it.subtitle.slice(0, 240);
+        if (typeof it?.description === 'string') cleanItem.description = it.description.slice(0, 1000);
+        if (typeof it?.imageUrl === 'string') cleanItem.imageUrl = sanitizeSafeUrl(it.imageUrl, '');
+        if (typeof it?.author === 'string') cleanItem.author = it.author.slice(0, 100);
+        if (typeof it?.rating === 'number' && Number.isFinite(it.rating)) {
+          cleanItem.rating = Math.max(1, Math.min(5, Math.round(it.rating)));
+        }
+        if (typeof it?.question === 'string') cleanItem.question = it.question.slice(0, 240);
+        if (typeof it?.answer === 'string') cleanItem.answer = it.answer.slice(0, 1500);
+        return cleanItem as unknown as NonNullable<PageBlock['items']>[number];
+      });
     }
     const cleanSettings = sanitizeBlockSettings(b.settings);
     if (cleanSettings) {
@@ -578,3 +587,78 @@ export function canRolePerform(
   }
   return false;
 }
+
+function isFirestoreTimestampLike(val: unknown): boolean {
+  if (!val || typeof val !== 'object') return false;
+  const obj = val as Record<string, unknown>;
+  return (
+    typeof obj.toMillis === 'function' ||
+    (typeof obj.seconds === 'number' && typeof obj.nanoseconds === 'number')
+  );
+}
+
+export function buildSanitizedPagePayload(params: {
+  ownerUid: string;
+  siteId: string;
+  title: string;
+  slug?: string;
+  isHomepage: boolean;
+  published: boolean;
+  order: number;
+  blocks: PageBlock[];
+  seoTitle?: string;
+  seoDescription?: string;
+  ogImageUrl?: string;
+  noIndex?: boolean;
+  isDemo?: boolean;
+  createdAt?: unknown;
+}): Record<string, unknown> {
+  const safeOwnerUid = /^[a-zA-Z0-9_-]{1,128}$/.test(params.ownerUid)
+    ? params.ownerUid
+    : 'owner';
+  const safeSiteId = /^[a-zA-Z0-9_-]{1,128}$/.test(params.siteId)
+    ? params.siteId
+    : 'main';
+  const trimmedTitle = String(params.title || '')
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .trim()
+    .slice(0, 100);
+  const finalTitle = trimmedTitle.length >= 2 ? trimmedTitle : 'Nouvelle Page';
+  const cleanSlug = sanitizeSlug(params.slug || finalTitle, 60);
+
+  const out: Record<string, unknown> = {
+    ownerUid: safeOwnerUid,
+    siteId: safeSiteId,
+    title: finalTitle,
+    slug: cleanSlug,
+    isHomepage: Boolean(params.isHomepage),
+    published: Boolean(params.published),
+    order: Math.max(0, Math.min(1000, Math.round(Number(params.order) || 0))),
+    blocks: sanitizePageBlocksForStorage(params.blocks || []),
+  };
+
+  if (typeof params.seoTitle === 'string' && params.seoTitle.trim()) {
+    out.seoTitle = params.seoTitle.trim().slice(0, 160);
+  }
+  if (typeof params.seoDescription === 'string' && params.seoDescription.trim()) {
+    out.seoDescription = params.seoDescription.trim().slice(0, 320);
+  }
+  if (typeof params.ogImageUrl === 'string' && params.ogImageUrl.trim()) {
+    const cleanOg = sanitizeSafeUrl(params.ogImageUrl, '');
+    if (cleanOg) {
+      out.ogImageUrl = cleanOg;
+    }
+  }
+  if (typeof params.noIndex === 'boolean') {
+    out.noIndex = params.noIndex;
+  }
+  if (typeof params.isDemo === 'boolean') {
+    out.isDemo = params.isDemo;
+  }
+  if (isFirestoreTimestampLike(params.createdAt)) {
+    out.createdAt = params.createdAt;
+  }
+
+  return out;
+}
+

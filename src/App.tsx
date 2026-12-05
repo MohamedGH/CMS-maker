@@ -68,6 +68,7 @@ import {
 import {
   buildAdminPath,
   buildPagePath,
+  buildSanitizedPagePayload,
   canRolePerform,
   computeStockAvailability,
   isSlugUnique,
@@ -900,9 +901,19 @@ export default function App() {
     existingId?: string,
   ) => {
     if (!user) return;
-    const ownerUid = boutiqueDoc?.ownerUid || user.uid;
     const pageId = existingId || makeDocId('page');
-    const targetSiteId = payload.siteId || activeSiteId;
+    const existingPage = existingId
+      ? ownerPagesDoc.find((p) => p.id === existingId)
+      : undefined;
+    const fallbackOwnerUid = boutiqueDoc?.ownerUid || user.uid;
+    const ownerUid =
+      existingPage?.ownerUid && /^[a-zA-Z0-9_-]{1,128}$/.test(existingPage.ownerUid)
+        ? existingPage.ownerUid
+        : fallbackOwnerUid;
+    const targetSiteId =
+      existingPage?.siteId && /^[a-zA-Z0-9_-]{1,128}$/.test(existingPage.siteId)
+        ? existingPage.siteId
+        : payload.siteId || activeSiteId;
     const cleanSlug = sanitizeSlug(payload.slug || payload.title, 60);
 
     if (!isSlugUnique(ownerPagesDoc, cleanSlug, existingId, targetSiteId)) {
@@ -911,48 +922,64 @@ export default function App() {
       );
     }
 
-    const sanitizedBlocks = sanitizePageBlocksForStorage(payload.blocks || []);
     const batch = writeBatch(db);
 
     if (payload.isHomepage) {
       for (const other of ownerPagesDoc) {
         if (other.id !== pageId && other.isHomepage) {
-          batch.update(doc(db, 'pages', other.id), {
+          const otherPayload = buildSanitizedPagePayload({
+            ownerUid:
+              other.ownerUid && /^[a-zA-Z0-9_-]{1,128}$/.test(other.ownerUid)
+                ? other.ownerUid
+                : ownerUid,
+            siteId:
+              other.siteId && /^[a-zA-Z0-9_-]{1,128}$/.test(other.siteId)
+                ? other.siteId
+                : targetSiteId,
+            title: other.title,
+            slug: other.slug,
             isHomepage: false,
+            published: other.published,
+            order: other.order,
+            blocks: other.blocks,
+            seoTitle: other.seoTitle,
+            seoDescription: other.seoDescription,
+            ogImageUrl: other.ogImageUrl,
+            noIndex: other.noIndex,
+            isDemo: other.isDemo,
+            createdAt: other.createdAt,
+          });
+          batch.set(doc(db, 'pages', other.id), {
+            ...otherPayload,
             updatedAt: serverTimestamp(),
           });
         }
       }
     }
 
-    const safeSeoTitle = payload.seoTitle ? sanitizeText(payload.seoTitle, 160) : undefined;
-    const safeSeoDesc = payload.seoDescription
-      ? sanitizeText(payload.seoDescription, 320)
-      : undefined;
-    const safeOgImg = payload.ogImageUrl
-      ? sanitizeSafeUrl(payload.ogImageUrl, '')
-      : undefined;
+    const cleanPagePayload = buildSanitizedPagePayload({
+      ownerUid,
+      siteId: targetSiteId,
+      title: sanitizeText(payload.title, 100) || payload.title,
+      slug: cleanSlug,
+      isHomepage: Boolean(payload.isHomepage),
+      published: Boolean(payload.published),
+      order: payload.order,
+      blocks: payload.blocks || [],
+      seoTitle: payload.seoTitle ? sanitizeText(payload.seoTitle, 160) : undefined,
+      seoDescription: payload.seoDescription
+        ? sanitizeText(payload.seoDescription, 320)
+        : undefined,
+      ogImageUrl: payload.ogImageUrl,
+      noIndex: payload.noIndex,
+      isDemo: payload.isDemo,
+      createdAt: existingPage?.createdAt,
+    });
 
-    batch.set(
-      doc(db, 'pages', pageId),
-      {
-        ownerUid,
-        siteId: targetSiteId,
-        title: sanitizeText(payload.title, 100) || 'Nouvelle Page',
-        slug: cleanSlug,
-        isHomepage: Boolean(payload.isHomepage),
-        published: Boolean(payload.published),
-        order: Math.max(0, Math.min(1000, Math.round(Number(payload.order) || 0))),
-        blocks: sanitizedBlocks,
-        ...(safeSeoTitle !== undefined ? { seoTitle: safeSeoTitle } : {}),
-        ...(safeSeoDesc !== undefined ? { seoDescription: safeSeoDesc } : {}),
-        ...(safeOgImg !== undefined ? { ogImageUrl: safeOgImg } : {}),
-        ...(payload.noIndex !== undefined ? { noIndex: Boolean(payload.noIndex) } : {}),
-        ...(payload.isDemo !== undefined ? { isDemo: payload.isDemo } : {}),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true },
-    );
+    batch.set(doc(db, 'pages', pageId), {
+      ...cleanPagePayload,
+      updatedAt: serverTimestamp(),
+    });
 
     try {
       await batch.commit();
@@ -966,17 +993,34 @@ export default function App() {
     const target = ownerPagesDoc.find((p) => p.id === pageId);
     if (!target) return;
 
+    const fallbackOwnerUid = boutiqueDoc?.ownerUid || user.uid;
     const batch = writeBatch(db);
     for (const pg of ownerPagesDoc) {
-      if (pg.id === pageId) {
-        batch.update(doc(db, 'pages', pg.id), {
-          isHomepage: true,
-          published: true,
-          updatedAt: serverTimestamp(),
+      if (pg.id === pageId || pg.isHomepage) {
+        const pgPayload = buildSanitizedPagePayload({
+          ownerUid:
+            pg.ownerUid && /^[a-zA-Z0-9_-]{1,128}$/.test(pg.ownerUid)
+              ? pg.ownerUid
+              : fallbackOwnerUid,
+          siteId:
+            pg.siteId && /^[a-zA-Z0-9_-]{1,128}$/.test(pg.siteId)
+              ? pg.siteId
+              : activeSiteId,
+          title: pg.title,
+          slug: pg.slug,
+          isHomepage: pg.id === pageId,
+          published: pg.id === pageId ? true : pg.published,
+          order: pg.order,
+          blocks: pg.blocks,
+          seoTitle: pg.seoTitle,
+          seoDescription: pg.seoDescription,
+          ogImageUrl: pg.ogImageUrl,
+          noIndex: pg.noIndex,
+          isDemo: pg.isDemo,
+          createdAt: pg.createdAt,
         });
-      } else if (pg.isHomepage) {
-        batch.update(doc(db, 'pages', pg.id), {
-          isHomepage: false,
+        batch.set(doc(db, 'pages', pg.id), {
+          ...pgPayload,
           updatedAt: serverTimestamp(),
         });
       }
